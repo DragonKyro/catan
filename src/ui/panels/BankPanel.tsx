@@ -12,8 +12,8 @@ export function BankPanel() {
     <section className="bank">
       <header className="bank-header">
         <span>Bank</span>
-        {/* Explorers & Pirates: no development cards, but the fish hauls. */}
-        {game.explorersPirates && (
+        {/* Explorers & Pirates: no development cards, but the fish hauls (when fish are in play). */}
+        {game.explorersPirates && game.explorersPirates.councilAnchors.length > 0 && (
           <span className="bank-deck" title="Fish hauls left in the supply">
             🐟 {game.explorersPirates.fishSupply}
           </span>

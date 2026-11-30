@@ -242,6 +242,7 @@ function FishSchool({ at }: { at: Pt }) {
 // anchors at the hex's north and south corners (deliveries).
 function CouncilIsland({ game }: { game: GameState }) {
   const ep = game.explorersPirates!;
+  if (ep.councilAnchors.length === 0) return null;
   const hex = game.board.hexes[ep.councilHex];
   if (!hex) return null;
   const c = hex.center;

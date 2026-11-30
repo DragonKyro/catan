@@ -21,6 +21,7 @@ import { exploreAroundEdge } from './explore';
 import {
   buildableShipEdges,
   cargoAt,
+  epScenarioOf,
   epSupply,
   farmCount,
   harborUpgradeSpots,
@@ -114,6 +115,7 @@ export function handleEpBuildSettler(state: GameState, action: EpBuildSettlerAct
 
 export function handleEpBuildCrew(state: GameState, action: EpBuildCrewAction): GameState {
   assertAction(state, action.playerId);
+  if (!epScenarioOf(state).hasCrews) throw new Error('Crews are not used in this scenario');
   if (epSupply(state, action.playerId).crews <= 0) throw new Error('All your crews are on the board');
   const next = pay(state, action.playerId, EP_COSTS.crew, 'a crew');
   return placePiece(next, action.playerId, action.at, 'crew', action.evict ?? []);

@@ -20,10 +20,10 @@ import {
 } from '@/game/modules/citiesAndKnights/constants';
 import { TRADERS_EXPANSION_ID } from '@/game/modules/traders/constants';
 import {
-  EP_DEFAULT_VP,
-  EP_MAX_PLAYERS,
-  EP_MIN_PLAYERS,
+  EP_SCENARIO_ORDER,
   EXPLORERS_PIRATES_EXPANSION_ID,
+  EXPLORERS_PIRATES_SCENARIO_ID,
+  getEpScenario,
 } from '@/game/modules/explorersPirates/constants';
 import './ExpansionPicker.css';
 import { RULE_SET_COLORS } from '@/ui/menu/ruleSets';
@@ -43,6 +43,7 @@ export interface ExpansionPickerValue {
   scenarioId: string;
   baseScenarioId: string;
   tradersScenarioId: string;
+  explorersPiratesScenarioId?: string;
   // T&B variants, offered with a Traders & Barbarians scenario (the Friendly
   // Robber is one of the general rule options, see RuleOptions).
   tradersVariants: {
@@ -54,6 +55,7 @@ export interface ExpansionPickerValue {
 export const SEAFARERS_SCENARIOS = SCENARIO_ORDER;
 export const BASE_SCENARIOS_LIST = BASE_SCENARIO_ORDER;
 export const TRADERS_SCENARIOS_LIST = TRADERS_SCENARIO_ORDER;
+export const EXPLORERS_PIRATES_SCENARIOS_LIST = EP_SCENARIO_ORDER;
 
 // Resolve the effective scenario for the given picker state. Returns the
 // Seafarers scenario when the expansion is on (no fallback to base — the two
@@ -62,12 +64,13 @@ export const TRADERS_SCENARIOS_LIST = TRADERS_SCENARIO_ORDER;
 // read what they need.
 export function activeScenario(v: ExpansionPickerValue) {
   if (v.explorersPirates) {
+    const s = getEpScenario(v.explorersPiratesScenarioId);
     return {
       kind: 'explorersPirates' as const,
-      name: 'Explorers & Pirates',
-      minPlayers: EP_MIN_PLAYERS,
-      maxPlayers: EP_MAX_PLAYERS,
-      defaultVpToWin: EP_DEFAULT_VP,
+      name: s.name,
+      minPlayers: s.minPlayers,
+      maxPlayers: s.maxPlayers,
+      defaultVpToWin: s.defaultVpToWin,
       defaultVpToWin5_6: undefined as number | undefined,
     };
   }
@@ -143,6 +146,7 @@ export const DEFAULT_EXPANSIONS: ExpansionPickerValue = {
   scenarioId: DEFAULT_SCENARIO_ID,
   baseScenarioId: DEFAULT_BASE_SCENARIO_ID,
   tradersScenarioId: 'riversOfCatan',
+  explorersPiratesScenarioId: EXPLORERS_PIRATES_SCENARIO_ID,
   tradersVariants: { strongestPorts: false, eventCards: false },
 };
 
@@ -285,7 +289,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
         title={
           value.seafarers || value.citiesKnights || value.traders
             ? "Disable the other expansion first — Explorers & Pirates can't be combined."
-            : 'The complete Explorers & Pirates scenario (3-4 players, 17 VP): explore, pirate lairs, fish and spices'
+            : 'Explorers & Pirates (3-6 players): explore unknown seas, capture pirate lairs, catch fish and trade spices'
         }
       >
         <input
@@ -297,6 +301,23 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
         <span>Explorers &amp; Pirates</span>
         <SetMark color={RULE_SET_COLORS.explorersPirates} />
       </label>
+      {value.explorersPirates && (
+        <label className="expansion-picker-scenario">
+          <span>Scenario</span>
+          <select
+            value={value.explorersPiratesScenarioId ?? EXPLORERS_PIRATES_SCENARIO_ID}
+            onChange={(e) =>
+              onChange({ ...value, explorersPiratesScenarioId: e.target.value })
+            }
+          >
+            {EXPLORERS_PIRATES_SCENARIOS_LIST.map((s, i) => (
+              <option key={s.id} value={s.id}>
+                {i + 1}. {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
   );
 }

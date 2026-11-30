@@ -39,7 +39,7 @@ export function previewSettings(spec: PreviewSpec): Partial<GameSettings> {
     case 'traders':
       return { expansions: [TRADERS_EXPANSION_ID], tradersScenarioId: spec.id };
     case 'ep':
-      return { expansions: [EXPLORERS_PIRATES_EXPANSION_ID] };
+      return { expansions: [EXPLORERS_PIRATES_EXPANSION_ID], explorersPiratesScenarioId: spec.id };
   }
 }
 

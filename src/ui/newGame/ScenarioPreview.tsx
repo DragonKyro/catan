@@ -11,6 +11,7 @@ interface Props {
   scenarioId?: string;
   baseScenarioId?: string;
   tradersScenarioId?: string;
+  explorersPiratesScenarioId?: string;
   // When set, the preview renders this custom map instead of any
   // scenario / expansion selection.
   customMap?: CustomMap;
@@ -36,6 +37,7 @@ export function ScenarioPreview({
   scenarioId,
   baseScenarioId,
   tradersScenarioId,
+  explorersPiratesScenarioId,
   customMap,
   caption,
   seed = 12345,
@@ -58,6 +60,7 @@ export function ScenarioPreview({
               scenarioId,
               baseScenarioId,
               tradersScenarioId,
+              explorersPiratesScenarioId,
             },
         randomizeTurnOrder: false,
       });
@@ -65,7 +68,7 @@ export function ScenarioPreview({
     } catch (e) {
       return { game: null, error: e instanceof Error ? e.message : String(e) };
     }
-  }, [numPlayers, expansions, scenarioId, baseScenarioId, tradersScenarioId, customMap, seed]);
+  }, [numPlayers, expansions, scenarioId, baseScenarioId, tradersScenarioId, explorersPiratesScenarioId, customMap, seed]);
 
   const defaultCaption = expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID)
     ? `Explorers & Pirates (${numPlayers}p)`

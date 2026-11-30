@@ -3,6 +3,7 @@ import { COSTS, RESOURCES } from '@/game/types';
 import { canAfford } from '@/game/resources';
 import { canConnectRoad } from '@/game/placement';
 import { getBankTradeRate } from '@/game/actions/trade';
+import { inSpecialBuild } from '@/game/modules/explorersPirates/specialBuild';
 import { GOLD_PER_RESOURCE, MAX_GOLD_SPENDS_PER_TURN } from '@/game/modules/traders/constants';
 import { EP_COSTS, EP_TRIBUTE_GOLD } from '@/game/modules/explorersPirates/constants';
 import {
@@ -143,15 +144,19 @@ export function chooseEpMainAction(state: GameState, pid: PlayerId): Action | nu
     if (a) return a;
   }
 
+  // 5-6 players, the Special Building Phase: builds only (no gold or
+  // trades), so we're done.
+  if (inSpecialBuild(state)) return null;
+
   // 8) Gold: Fast Gold, then 2 gold for a card the goal is short of.
   const coin = coinAction(state, pid, needs.goal === 'none' ? null : needs.byResource);
   if (coin) return coin;
 
   // 9) Player trades, then the 3:1 supply.
   const favorable = tryProposeFavorableTrade(state, pid);
-  if (favorable) return favorable;
+  if (favorable && firstLegal(state, [favorable])) return favorable;
   const proposal = tryProposeTrade(state, pid);
-  if (proposal) return proposal;
+  if (proposal && firstLegal(state, [proposal])) return proposal;
   const bank = tryBankTrade(state, pid);
   if (bank && firstLegal(state, [bank])) return bank;
 

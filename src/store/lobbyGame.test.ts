@@ -78,7 +78,7 @@ describe('online lobby game choice', () => {
     expect(lobbyScenario(at('riversOfCatan')).recommendedVp(4)).toBe(10);
     expect(lobbyScenario(at('merchantTrains')).recommendedVp(4)).toBe(12);
     expect(lobbyScenario(at('barbarianAttack')).recommendedVp(5)).toBe(12);
-    expect(lobbyScenario(at('tradersAndBarbarians'))).toMatchObject({ minPlayers: 3, maxPlayers: 4 });
+    expect(lobbyScenario(at('tradersAndBarbarians'))).toMatchObject({ minPlayers: 3, maxPlayers: 6 });
     expect(lobbyScenario(at('tradersAndBarbarians')).recommendedVp(4)).toBe(13);
 
     const game = startedGame(lobby(at('barbarianAttack'), 5));
@@ -143,7 +143,7 @@ describe('online lobby game choice', () => {
     expect(withVariant.aiLevel).toBeUndefined();
   });
 
-  it('Explorers & Pirates: 17 VP, 3-4 seats, its own map, no variants', () => {
+  it('Explorers & Pirates: 17 VP (or scenario default), 3-6 seats (Land Ho! 3-4), its own map, no variants', () => {
     const g = withLobbyRules(
       { ...defaultLobbyGame(), variants: { friendlyRobber: true, strongestPorts: true, eventCards: true } },
       'explorersPirates',
@@ -154,9 +154,13 @@ describe('online lobby game choice', () => {
     expect(g.variants).toEqual({ friendlyRobber: true, strongestPorts: false, eventCards: false });
     expect(lobbyVariantOn(lobby(g), 'friendlyRobber')).toBe(false);
     const info = lobbyScenario(g);
-    expect(info).toMatchObject({ name: 'Explorers & Pirates', minPlayers: 3, maxPlayers: 4 });
+    expect(info).toMatchObject({ name: 'Explorers & Pirates', minPlayers: 3, maxPlayers: 6 });
     expect(info.recommendedVp(4)).toBe(17);
-    expect(lobbyStartProblem(lobby(g, 5))).toMatch(/3–4 players/);
+    expect(lobbyStartProblem(lobby(g, 7))).toMatch(/3–6 players/);
+    const landHo = { ...g, explorersPiratesScenarioId: 'landHo' };
+    expect(lobbyScenario(landHo)).toMatchObject({ name: 'Explorers & Pirates: Land Ho!', minPlayers: 3, maxPlayers: 4 });
+    expect(lobbyScenario(landHo).recommendedVp(3)).toBe(8);
+    expect(lobbyStartProblem(lobby(landHo, 5))).toMatch(/3–4 players/);
     const s = lobbySettings(lobby(g));
     expect(s).toMatchObject({ expansions: ['explorersPirates'], victoryPointsToWin: 17 });
     expect(s.baseScenarioId).toBeUndefined();
@@ -165,6 +169,18 @@ describe('online lobby game choice', () => {
     const game = startedGame(lobby(g, 3));
     expect(game.explorersPirates).toBeDefined();
     expect(game.settings.victoryPointsToWin).toBe(17);
+    const game5 = startedGame(lobby(g, 5));
+    expect(game5.explorersPirates).toBeDefined();
+    expect(game5.players).toHaveLength(5);
+    expect(game5.settings.specialBuildingPhase).toBe(true);
+    // The lobby's scenario reaches the game; Land Ho! opens at the first roll.
+    const landHoGame = startedGame(lobby(landHo, 4));
+    expect(landHoGame.settings.explorersPiratesScenarioId).toBe('landHo');
+    expect(landHoGame.phase).toBe('rollOrPlayKnight');
+    // A scenario this build doesn't know falls back to the complete one.
+    const unknown = normalizeLobbyGame({ ...g, explorersPiratesScenarioId: 'fromANewerBuild' });
+    expect(unknown.explorersPiratesScenarioId).toBeUndefined();
+    expect(lobbyScenario(unknown).name).toBe('Explorers & Pirates');
     // Switching away keeps the other rules intact.
     expect(withLobbyRules(g, 'base')).toMatchObject({ explorersPirates: false });
   });

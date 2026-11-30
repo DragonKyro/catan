@@ -1,6 +1,8 @@
 import type { GameState, Player, PlayerId } from '@/game/types';
 import {
+  activeEpMissions,
   bonusTileHolder,
+  epScenarioOf,
   epSupply,
   harborsOf,
   isExplorersPirates,
@@ -10,7 +12,6 @@ import {
 } from '@/game/modules/explorersPirates/state';
 import {
   EP_BONUS_TILE_NAMES,
-  EP_MISSIONS,
   EP_MISSION_NAMES,
   EP_PIECES,
 } from '@/game/modules/explorersPirates/constants';
@@ -57,10 +58,12 @@ export function EpHandStrip({ game, player, ownTurn }: { game: GameState; player
         <CargoIcon piece="settler" color={player.color} size={15} />
         <span className="hand-traders-count">{s.settlers}</span>
       </span>
-      <span className="hand-traders-group" title={`Crews: ${s.crews} of ${EP_PIECES.crews} left`}>
-        <CargoIcon piece="crew" color={player.color} size={15} />
-        <span className="hand-traders-count">{s.crews}</span>
-      </span>
+      {epScenarioOf(game).hasCrews && (
+        <span className="hand-traders-group" title={`Crews: ${s.crews} of ${EP_PIECES.crews} left`}>
+          <CargoIcon piece="crew" color={player.color} size={15} />
+          <span className="hand-traders-count">{s.crews}</span>
+        </span>
+      )}
     </div>
   );
 }
@@ -68,9 +71,10 @@ export function EpHandStrip({ game, player, ownTurn }: { game: GameState; player
 // Mission track markers (position on each track, ★ = holds the bonus tile).
 export function MissionChips({ game, playerId, className }: { game: GameState; playerId: PlayerId; className: string }) {
   if (!isExplorersPirates(game)) return null;
+  const missions = activeEpMissions(game);
   return (
     <>
-      {EP_MISSIONS.map((m) => {
+      {missions.map((m) => {
         const pos = trackPosition(game, m, playerId);
         const lead = bonusTileHolder(game, m) === playerId;
         return (

@@ -880,6 +880,10 @@ export interface ExplorersPiratesState {
   pendingPirate?: { playerId: PlayerId; reason: 'seven' | 'chase'; returnTo: 'main' | 'epMovement' };
   // Fast Gold trades made this turn (once per Fast Gold farm with a crew).
   fastGoldUsed: number;
+  // 5-6 players: the Special Building Phase after a turn. The builder is the
+  // seat at `currentPlayerIndex` (phase 'main'); the turn's player stays at
+  // `turnHolderIndex`; `queue` = the players still to come, in turn order.
+  specialBuild?: { queue: PlayerId[] };
   lastEvents?: { seq: number; events: EpEvent[] };
 }
 
@@ -1025,9 +1029,14 @@ export interface GameSettings {
   // settlement in normal order; only the third collects resources).
   // Set by createGame from the scenario; undefined = 2.
   setupRounds?: 2 | 3;
-  // Explorers & Pirates: scenario id (only 'explorersPirates', the
-  // Rulebook's complete scenario, ships today).
+  // Explorers & Pirates: scenario id (`EpScenarioId`: the Mission Guide's
+  // four scenarios or the Rulebook's complete one; unset = the complete one).
   explorersPiratesScenarioId?: string;
+  // 5+ players without the paired-player rule: after each turn the other
+  // players may build in turn order (the Special Building Phase of the
+  // Explorers & Pirates 5-6 rules). Set by createGame; `usesPairedRules`
+  // reads it.
+  specialBuildingPhase?: boolean;
   // Balanced dice (any rule set): the rolls so far bias the next one
   // (modules/balancedDice). The engine draws the dice from the seeded RNG and
   // ignores the action's own.

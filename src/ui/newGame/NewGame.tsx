@@ -134,6 +134,10 @@ export function NewGame({ onBack }: Props = {}) {
         baseScenarioId: !customMap && usesBaseMap ? expansions.baseScenarioId : undefined,
         tradersScenarioId:
           !customMap && expansions.traders ? expansions.tradersScenarioId : undefined,
+        explorersPiratesScenarioId:
+          !customMap && expansions.explorersPirates
+            ? expansions.explorersPiratesScenarioId
+            : undefined,
         // The Friendly Robber (any game with a robber) and, with a T&B
         // scenario, its other variants; balanced dice with any game.
         tradersVariants,
@@ -405,6 +409,9 @@ export function NewGame({ onBack }: Props = {}) {
           baseScenarioId={previewBaseScenarioId}
           tradersScenarioId={
             expansions.traders ? expansions.tradersScenarioId : undefined
+          }
+          explorersPiratesScenarioId={
+            expansions.explorersPirates ? expansions.explorersPiratesScenarioId : undefined
           }
           customMap={customMap ?? undefined}
           caption={previewCaption}

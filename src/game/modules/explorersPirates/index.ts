@@ -6,6 +6,7 @@ import { handleSpendGold, handleBuyGold } from '../traders/coins/actions';
 import { EXPLORERS_PIRATES_EXPANSION_ID } from './constants';
 import { handleEpSetupShip, withEpSetupRoad, withEpSetupSettlement } from './setup';
 import { handleEpRollDice, withEpDiscard } from './production';
+import { inSpecialBuild, specialBuildRefusal } from './specialBuild';
 import { handleEpPlacePirate } from './pirate';
 import {
   epRejectsAction,
@@ -41,6 +42,10 @@ import {
 export const explorersPiratesModule: RuleModule = {
   id: EXPLORERS_PIRATES_EXPANSION_ID,
   name: 'Explorers & Pirates',
+  // 5-6 players: builds only in the Special Building Phase, and nobody wins
+  // outside their own turn ("at any point during your turn").
+  validators: { action: specialBuildRefusal },
+  hasWon: (state) => (inSpecialBuild(state) ? false : undefined),
   handlers: {
     placeInitialSettlement: withEpSetupSettlement(handlePlaceInitialSettlement) as never,
     placeInitialRoad: withEpSetupRoad(handlePlaceInitialRoad) as never,

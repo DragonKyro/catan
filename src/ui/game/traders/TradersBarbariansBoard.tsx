@@ -24,7 +24,8 @@ function at(c: Pt, angle: number, r: number): Pt {
 }
 
 // Direction from the hex centre toward its frame side (the mean of the X
-// edges' midpoints): the motif and the token stack sit that way.
+// edges' midpoints, or away from the island centre for coastal 6-path
+// commodity hexes): the motif and the token stack sit that way.
 function frameAngle(board: BoardState, loc: CommodityLocation): number {
   const c = board.hexes[loc.hex]!.center;
   let dx = 0;
@@ -34,6 +35,10 @@ function frameAngle(board: BoardState, loc: CommodityLocation): number {
     dx += (a!.x + b!.x) / 2 - c.x;
     dy += (a!.y + b!.y) / 2 - c.y;
   }
+  if (dx === 0 && dy === 0) {
+    if (Math.hypot(c.x, c.y) > 1) return Math.atan2(c.y, c.x);
+    return -Math.PI / 2;
+  }
   return Math.atan2(dy, dx);
 }
 
@@ -41,11 +46,14 @@ function frameAngle(board: BoardState, loc: CommodityLocation): number {
 export function TradersBarbariansHexLayer({ game }: { game: GameState }) {
   const tb = game.tradersBarbarians;
   if (!tb) return null;
+  const shownStacks = new Set<CommodityLocation['id']>();
   return (
     <g className="tb-commodity-hexes" pointerEvents="none">
-      {tb.locations.map((loc) => (
-        <CommodityHex key={loc.id} board={game.board} loc={loc} />
-      ))}
+      {tb.locations.map((loc) => {
+        const showStack = !shownStacks.has(loc.id);
+        shownStacks.add(loc.id);
+        return <CommodityHex key={loc.hex} board={game.board} loc={loc} showStack={showStack} />;
+      })}
     </g>
   );
 }
@@ -56,7 +64,26 @@ const GROUND: Record<CommodityLocation['id'], { base: string; dark: string; ligh
   glassworks: { base: '#4b8a44', dark: '#2f652e', light: '#64a35a' },
 };
 
-function CommodityHex({ board, loc }: { board: BoardState; loc: CommodityLocation }) {
+function stackMarkerPosition(board: BoardState, loc: CommodityLocation, away: number): Pt {
+  const c = board.hexes[loc.hex]!.center;
+  // Interior commodity hex (the 5-6 centre castle at 0,0): place its shared
+  // stack marker on the sea frame next to (3,0), as shown in the 5-6 rulebook.
+  if (Math.hypot(c.x, c.y) < 1 && board.hexes['3,0']) {
+    const east = board.hexes['3,0']!.center;
+    return at(east, 0, 80);
+  }
+  return at(c, away, 80);
+}
+
+function CommodityHex({
+  board,
+  loc,
+  showStack,
+}: {
+  board: BoardState;
+  loc: CommodityLocation;
+  showStack: boolean;
+}) {
   const hex = board.hexes[loc.hex];
   if (!hex) return null;
   const c = hex.center;
@@ -131,7 +158,7 @@ function CommodityHex({ board, loc }: { board: BoardState; loc: CommodityLocatio
         const [a, b] = board.edges[e]!.vertices.map((v) => board.vertices[v]!.position);
         return <XMarker key={e} x={(a!.x + b!.x) / 2} y={(a!.y + b!.y) / 2} r={5} />;
       })}
-      <StackMarker loc={loc} pos={at(c, away, 80)} />
+      {showStack && <StackMarker loc={loc} pos={stackMarkerPosition(board, loc, away)} />}
     </g>
   );
 }

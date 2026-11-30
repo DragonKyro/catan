@@ -49,9 +49,9 @@ All eight also play at 5–6 players: Gold Rush, Pond, Black Forest and Lakes (f
 - **Barbarian Attack** (12 VP, 2025 rulebook) — every building lands 3 barbarians on the coast (dice rolled for you, shown in the log); 3 on a hex conquer it and the buildings touching only conquered hexes stop counting. Buy the scenario's development cards (Capture, Knighthood, Swift Knight, Treason) to raise knights, move them at the end of your turn (3 edges, 5 for a wheat), and drive the barbarians off: every 2 prisoners = 1 VP. Second starting placement is a city; no robber — a 7 steals from anyone.
 - **Traders & Barbarians** (13 VP) — the quarry, the castle and the glassworks sit on three corners of the island with interior paths to a centre plaza. At the end of your turn your wagon moves along the edges (2 MP, 1 on your road, 1 + 1 gold toll on a rival's, +2 past a barbarian; a wheat buys +2), delivers a token the location buys (1 VP + gold) and picks up the next. Upgrade the wagon (more MP, drive barbarians off on a die roll, more gold; level 5 = +1 VP). The scenario's own 25 cards: Knights move one of the three barbarians standing on edges and rob the road it lands on, Road Building, Swift Journey (a second wagon move), VP. 2s and 12s are re-rolled; 5 gold to start; second placement is a city; no robber or Longest Road.
 
-**Traders & Barbarians 5–6** (2025 T&B 5–6 rulebook) — all four scenarios at 5 or 6 players on the CATAN 5–6 island with its eleven printed harbors, same win targets. Paired turns: Player 1 rolls and takes a whole turn (scenario End of Turn phase included), then Player 2 (third seat to the left) takes an Action phase — supply trades only — and their own End of Turn phase (a Merchant Trains voting round as the active player, Barbarian Attack knight moves + expel; coins and fish as normal). Rivers adds a third river (mountains → pasture → pasture, ten bridge sites, no 2-on-12); Fishing has two lakes (2 / 3 / 11 / 12 and 4 / 10), eight fishing grounds and 44 fish tokens; Merchant Trains two watering holes (six starts) and 33 wagons; Barbarian Attack two castles, two deserts, two coastal 5s and 9s (both get the barbarian) and 48 barbarians.
+**Traders & Barbarians 5–6** (2025 T&B 5–6 rulebook) — all five scenarios at 5 or 6 players with eleven printed harbors and the same win targets: the four original scenarios on the CATAN 5–6 island, the Traders & Barbarians scenario on its own 37-hex island. Paired turns: Player 1 rolls and takes a whole turn (scenario End of Turn phase included), then Player 2 (third seat to the left) takes an Action phase — supply trades only — and their own End of Turn phase (a Merchant Trains voting round as the active player, Barbarian Attack knight moves + expel, Traders & Barbarians wagon movement; coins and fish as normal). Rivers adds a third river (mountains → pasture → pasture, ten bridge sites, no 2-on-12); Fishing has two lakes (2 / 3 / 11 / 12 and 4 / 10), eight fishing grounds and 44 fish tokens; Merchant Trains two watering holes (six starts) and 33 wagons; Barbarian Attack two castles, two deserts, two coastal 5s and 9s (both get the barbarian) and 48 barbarians; Traders & Barbarians expands to a 37-hex island with three quarries, three glassworks, the castle in the centre, two deserts, 28 printed number discs (2s and 12s included — not re-rolled), 18-token shared stacks and a 37-card development deck (the rulebook doesn't say what the 12 added cards are: assumed 6 Knight, 3 Road Building, 3 Swift Journey).
 
-**Explorers & Pirates expansion** — 3–4 players, the 2025 rulebook's complete **Explorers & Pirates** scenario (17 VP). Start on the western island with a harbor settlement, a settlement, a road and a ship carrying a settler; the parrot and goose seas to the east lie face down. Each turn: roll, build (roads, settlements, harbor settlements for 2 VP, ships, settlers, crews; trade 3:1 or for gold), then move your ships (4 edges, 6 for a wool). A ship touching a face-down hex turns it over: land with a fresh number, gold fields held by pirate lairs, spice farms, fish shoals. Settlers found settlements from a ship; three crews capture a lair (2 gold + track spaces; the hero gets one more) and its gold field then pays 2 gold per building; fish hauls (a die roll fills a shoal) and spice sacks (put a crew on the farm first — it also gives you Swift Voyage, Fast Gold or Pirate Bonus) go to the Council of Catan. Each mission track pays VP per space and a bonus tile to its leader. A 7 brings out your pirate ship: it robs ships on its hex and charges tribute to everyone sailing past; chase it away with a 6. Anyone who gets nothing on a roll takes 1 gold.
+**Explorers & Pirates expansion** (3–6 players; the 2025 Mission Guide and Rulebook, and the 2020 5–6 extension: its boards and the Special Building Phase): all five scenarios — **1. Land Ho!** (8 VP, 3–4 players, starting pieces printed on the map, no pirate), **2. Pirate Lairs** (12 VP), **3. Fish for Catan** (15 VP), **4. Spices for Catan** (15 VP) and **5. Explorers & Pirates** (17 VP). Start on the western island with a harbor settlement, a settlement, a road and a ship carrying a settler; the parrot and goose seas to the east lie face down. Each turn: roll, build (roads, settlements, harbor settlements for 2 VP, ships, settlers, crews; trade 3:1 or for gold), then move your ships (4 edges, 6 for a wool). A ship touching a face-down hex turns it over: land with a fresh number, gold fields held by pirate lairs, spice farms, fish shoals. Settlers found settlements from a ship; three crews capture a lair (2 gold + track spaces; the hero gets one more) and its gold field then pays 2 gold per building; fish hauls (a die roll fills a shoal) and spice sacks (put a crew on the farm first — it also gives you Swift Voyage, Fast Gold or Pirate Bonus) go to the Council of Catan. Each mission track pays VP per space and a bonus tile to its leader. A 7 brings out your pirate ship: it robs ships on its hex and charges tribute to everyone sailing past; chase it away with a 6. Anyone who gets nothing on a roll takes 1 gold. With 5–6 players, after each turn the others may build in turn order (no trades, ship moves or gold).
 
 **Traders & Barbarians variants** — work with any game (Event Cards: all but Cities & Knights), ticked on the New Game screen:
 
@@ -113,9 +113,9 @@ One checklist, in build order: the app itself, then each game with its player ex
 - [x] Game engine (base rules, deterministic `applyAction`, tests)
 - [x] Hot-seat UI (SVG board, panels, dialogs, phones and tablets)
 - [x] Heuristic AI opponents + player-to-player trading
-- [x] Trained-network AI levels (Easy / Normal / Hard) for the base game
+- [x] Trained-network AI for the base game: one level, Hard, with a network per table size (2, 3, 4+ players)
 - [x] Online multiplayer on Firebase Realtime Database: room codes and invite links, rejoin, spectators, in-game chat
-- [x] Every rule set online: base game (any map), Seafarers, Cities & Knights, Traders & Barbarians, plus the T&B variants
+- [x] Every rule set online: base game (any map), Seafarers, Cities & Knights, Traders & Barbarians, Explorers & Pirates, plus the T&B variants
 - [x] End-of-game match graph + step-by-step replay
 - [x] In-app rulebook with search
 - [x] Map builder (custom maps) + scenario preview for checking boards against the rulebooks
@@ -123,6 +123,7 @@ One checklist, in build order: the app itself, then each game with its player ex
 
 ### 2. CATAN (base game)
 
+- [x] 2 players (colonist.io's 1v1 rules: 15 VP, discard above 9; Friendly Robber and balanced dice on by default)
 - [x] 3–4 players
 - [x] 5–6 player extension (CATAN 5–6 board and number tokens, paired-player turns)
 - [x] 7–8 players (unofficial: 37-hex board, scaled bank and dev deck, VP target stays 10)
@@ -156,15 +157,18 @@ One checklist, in build order: the app itself, then each game with its player ex
 - [ ] Catan Event Cards' printed deck: the rulebook doesn't list each card's number, so the deck follows the dice odds with an assumed event mix
 - [ ] The T&B scenarios combined with Seafarers (the rulebook allows it) — refused today
 - [x] 5–6 player extension: Rivers of Catan, Fishing on Catan, Merchant Trains, Barbarian Attack on the T&B 5–6 maps
-- [ ] 5–6 player extension: the Traders & Barbarians scenario (its 5–6 map is in the T&B 5–6 rulebook)
+- [x] 5–6 player extension: the Traders & Barbarians scenario on its 37-hex 5–6 island (three quarries, three glassworks, the castle in the centre; printed 2s and 12s produce instead of being re-rolled)
+- [ ] The Traders & Barbarians scenario's 12 extra 5–6 development cards: the rulebook shows only their backs, so the mix is assumed (6 Knight, 3 Road Building, 3 Swift Journey)
 
 ### 6. Explorers & Pirates
 
 - [x] 3–4 players (2025 rulebook): the complete Explorers & Pirates scenario: exploration, harbor settlements, ships with settlers and crews, the Movement phase, the pirate ship, gold, the three missions (pirate lairs, fish, spices) with their tracks and bonus tiles, spice farm advantages; heuristic AI; online play
-- [ ] The Mission Guide's four intro scenarios (Land Ho!, Pirate Lairs, Fish for Catan, Spices for Catan): the Mission Guide (book 2) isn't in `docs/`
-- [ ] The pirate lair tokens' numbers aren't printed in the rulebook: assumed 3, 4, 5, 9, 10, 11
+- [x] The Mission Guide's four intro scenarios: Land Ho! (its printed starting pieces and island, no pirate), Pirate Lairs (its printed island), Fish for Catan, Spices for Catan — every map checked hex by hex against the guide
+- [ ] The pirate lair tokens' numbers aren't printed in the rulebook: assumed 3, 4, 5, 9, 10, 11 (plus 9, 10 from the 5–6 rulebook)
+- [ ] Pirate Lairs' optional random starting island (the Mission Guide's "additional variability")
 - [ ] 2-player variant (neutral harbor settlement + settlement)
-- [ ] 5–6 player extension
+- [x] 5–6 player extension (2020 rules): Pirate Lairs, Fish for Catan, Spices for Catan and Explorers & Pirates on the E&P 5–6 boards, with the Special Building Phase (after each turn the others may build; no trades, ship moves or gold). Land Ho! is skipped at 5–6, as the rules suggest
+- [ ] Click-a-destination ship moves (today a ship moves one edge per click)
 
 ### 7. Rivals for Catan (2-player card game)
 

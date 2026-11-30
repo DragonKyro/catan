@@ -57,7 +57,12 @@ export function applyAction(state: GameState, action: Action): GameState {
   }
   // Module-level validators run before the dispatched handler. A non-null
   // return aborts the action with a thrown error — handlers never see the
-  // rejected action. Currently only T&B's Friendly Robber registers one.
+  // rejected action. T&B's Friendly Robber registers one for the robber;
+  // Explorers & Pirates one for any action (its Special Building Phase).
+  for (const mod of getActiveModules(state)) {
+    const err = mod.validators?.action?.(state, action);
+    if (err) throw new Error(err);
+  }
   if (action.type === 'moveRobber') {
     for (const mod of getActiveModules(state)) {
       const err = mod.validators?.moveRobber?.(

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../../../../createGame';
+import { applyAction } from '../../../../engine';
+import { runSetupPhase } from '../../../../__testHelpers';
+import { canConnectRoad, canPlaceInitialSettlement, canPlaceSettlement } from '../../../../placement';
 import type { EdgeId, GameState, HexId, Terrain } from '../../../../types';
 import { hexNumbers } from '../../../../board/hexNumbers';
 import { buildGraphFromCoords } from '../../../../board/graph';
@@ -13,6 +16,7 @@ import { castleHexes } from '../../barbarianAttack/state';
 import { castleEdgeIds, isCastleEdge } from '../../barbarianAttack/knights';
 import { resolveBarbarianLanding } from '../../barbarianAttack/landing';
 import type { BarbarianAttackGame } from '../../barbarianAttack/state';
+import { TB_DECK_COUNTS_5_6 } from '../../tradersBarbarians/constants';
 
 // Traders & Barbarians 5-6 boards (2025 T&B 5-6 rulebook pp. 5-9), checked
 // against TB56-MAP-SPEC: every fixed hex, bridge site, fishing ground,
@@ -297,19 +301,128 @@ describe('Barbarian Attack 5-6', () => {
   });
 });
 
+describe('Traders & Barbarians scenario 5-6', () => {
+  const HARBORS_TBS_5_6: Array<[string, string, string]> = [
+    ['0,-3', '-1,-3', 'generic'],
+    ['1,-3', '1,-4', 'ore'],
+    ['3,-3', '4,-4', 'generic'],
+    ['3,-2', '4,-2', 'sheep'],
+    ['2,1', '3,1', 'generic'],
+    ['0,3', '1,3', 'sheep'],
+    ['-1,3', '-1,4', 'wood'],
+    ['-3,3', '-4,4', 'generic'],
+    ['-3,2', '-4,2', 'brick'],
+    ['-3,0', '-4,0', 'generic'],
+    ['-2,-1', '-2,-2', 'wheat'],
+  ];
+
+  const NUMBERS_TBS_5_6: Record<string, number> = {
+    '1,-3': 6, '2,-3': 10,
+    '-1,-2': 4, '1,-2': 3, '2,-2': 12, '3,-2': 8,
+    '-2,-1': 3, '-1,-1': 5, '0,-1': 10, '1,-1': 5, '2,-1': 9, '3,-1': 11,
+    '-2,0': 8, '-1,0': 12, '1,0': 2, '2,0': 6,
+    '-3,1': 11, '-2,1': 9, '-1,1': 4, '0,1': 9, '1,1': 5, '2,1': 3,
+    '-3,2': 6, '-2,2': 2, '-1,2': 11, '1,2': 4,
+    '-2,3': 10, '-1,3': 8,
+  };
+
+  it('places the 37-hex island, 7 commodity hexes (4-path and 6-path), 2 deserts, 28 printed discs, 3 barbarians and 11 harbors', () => {
+    for (const seed of [1, 2, 3]) {
+      const s = game('tradersAndBarbarians', 5, seed);
+      expect(land(s)).toHaveLength(37);
+      for (const [h, n] of Object.entries(NUMBERS_TBS_5_6)) {
+        expect(s.board.hexes[h]!.numberToken).toBe(n);
+      }
+      expect(discs(s)).toEqual(SORTED_DISCS);
+      expect(s.board.hexes['0,-2']!.terrain).toBe('desert');
+      expect(s.board.hexes['0,2']!.terrain).toBe('desert');
+      expect(terrainCounts(s, land(s))).toEqual({
+        wood: 6,
+        sheep: 6,
+        wheat: 6,
+        brick: 5,
+        ore: 5,
+        desert: 2,
+        commodity: 7,
+      });
+      const tb = s.tradersBarbarians!;
+      expect(tb.locations.map((l) => `${l.id}@${l.hex}:${l.paths.length}p:${l.xEdges.length}x`)).toEqual([
+        'quarry@0,-3:4p:3x',
+        'glassworks@3,-3:6p:0x',
+        'glassworks@-3,0:6p:0x',
+        'castle@0,0:6p:0x',
+        'quarry@3,0:6p:0x',
+        'quarry@-3,3:6p:0x',
+        'glassworks@0,3:4p:3x',
+      ]);
+      expect(tb.barbarians.map((e) => edgeHexes(s, e))).toEqual([
+        pair('2,-3', '2,-2'),
+        pair('-2,0', '-3,1'),
+        pair('0,2', '1,2'),
+      ]);
+      const gotPorts = s.board.ports.map((p) => `${edgeHexes(s, p.edge)}:${p.type}`).sort();
+      const wantPorts = HARBORS_TBS_5_6.map(([a, b, t]) => `${pair(a, b)}:${t}`).sort();
+      expect(gotPorts).toEqual(wantPorts);
+    }
+  });
+
+  it('shares the 18-token stacks by location type, uses the 37-card deck, allows 6-path corners/edges, and does not reroll 2 or 12', () => {
+    const s = game('tradersAndBarbarians', 6, 1);
+    const tb = s.tradersBarbarians!;
+    const count = (xs: string[]) => xs.reduce<Record<string, number>>((m, x) => ({ ...m, [x]: (m[x] ?? 0) + 1 }), {});
+    const quarries = tb.locations.filter((l) => l.id === 'quarry');
+    const glassworks = tb.locations.filter((l) => l.id === 'glassworks');
+    const castle = tb.locations.find((l) => l.id === 'castle')!;
+    expect(quarries).toHaveLength(3);
+    expect(glassworks).toHaveLength(3);
+    expect(count(quarries[0]!.stack)).toEqual({ sand: 9, marble: 9 });
+    expect(count(castle.stack)).toEqual({ tools: 9, sand: 9 });
+    expect(count(glassworks[0]!.stack)).toEqual({ glass: 9, tools: 9 });
+    expect(quarries[1]!.stack).toEqual(quarries[0]!.stack);
+    expect(quarries[2]!.stack).toEqual(quarries[0]!.stack);
+    expect(count(tb.deck)).toEqual(TB_DECK_COUNTS_5_6);
+
+    // 6-path commodity hexes allow settlements on all 6 corners and roads on all 6 outer edges; plazas stay blocked.
+    const sixPath = tb.locations.find((l) => l.hex === '3,-3')!;
+    expect(canPlaceInitialSettlement(s, sixPath.plaza)).toBe(false);
+    for (const c of s.board.hexes['3,-3']!.corners) {
+      expect(canPlaceInitialSettlement(s, c)).toBe(true);
+    }
+    const cornerV = s.board.hexes['3,-3']!.corners[0]!;
+    const withSettle: GameState = {
+      ...s,
+      players: s.players.map((p, i) => (i === 0 ? { ...p, settlements: [cornerV] } : p)),
+    };
+    for (const eid of s.board.vertices[cornerV]!.edges) {
+      if (s.board.edges[eid]!.hexes.every((h) => s.board.hexes[h]!.terrain === 'sea')) continue;
+      expect(canConnectRoad(withSettle, 'p0', eid)).toBe(true);
+    }
+    expect(canPlaceSettlement({ ...withSettle, players: withSettle.players.map((p, i) => (i === 0 ? { ...p, roads: [...sixPath.paths] } : p)) }, 'p0', sixPath.plaza)).toBe(false);
+
+    // Rolling a 2 or 12 is not re-rolled at 5-6 players.
+    const ready = runSetupPhase(s);
+    const after2 = applyAction(ready, { type: 'rollDice', playerId: 'p0', dice: [1, 1] });
+    expect(after2.lastRoll?.dice).toEqual([1, 1]);
+    expect(after2.tradersBarbarians?.lastEvents?.events.some((e) => e.kind === 'reroll')).toBeFalsy();
+  });
+});
+
 describe('T&B player counts', () => {
   it('allows every T&B scenario at 5 and 6 players, not at 7', () => {
-    for (const id of ['riversOfCatan', 'fishingOnCatan', 'merchantTrains', 'barbarianAttack']) {
-      expect(game(id, 5).board.hexIds.filter((h) => game(id, 5).board.hexes[h]!.terrain !== 'sea')).toHaveLength(30);
+    for (const id of ['riversOfCatan', 'fishingOnCatan', 'merchantTrains', 'barbarianAttack', 'tradersAndBarbarians']) {
+      expect(game(id, 5).board.hexIds.filter((h) => game(id, 5).board.hexes[h]!.terrain !== 'sea')).toHaveLength(
+        id === 'tradersAndBarbarians' ? 37 : 30,
+      );
       expect(game(id, 6).players).toHaveLength(6);
       expect(() => game(id, 7)).toThrow(/at most 6/);
     }
   });
 
-  it('keeps the win targets as printed (10 / 10 / 12 / 12)', () => {
+  it('keeps the win targets as printed (10 / 10 / 12 / 12 / 13)', () => {
     expect(game('riversOfCatan', 6).settings.victoryPointsToWin).toBe(10);
     expect(game('fishingOnCatan', 6).settings.victoryPointsToWin).toBe(10);
     expect(game('merchantTrains', 6).settings.victoryPointsToWin).toBe(12);
     expect(game('barbarianAttack', 6).settings.victoryPointsToWin).toBe(12);
+    expect(game('tradersAndBarbarians', 6).settings.victoryPointsToWin).toBe(13);
   });
 });

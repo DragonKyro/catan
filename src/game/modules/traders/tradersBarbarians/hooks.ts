@@ -23,17 +23,25 @@ import { freshWagonTurn } from './wagon';
 // scenario.
 
 // "When you roll a 2 or a 12 during your Production phase, reroll the
-// dice." The re-roll uses the seeded RNG so every peer agrees. A 7 has no
-// robber: after the discards the roller moves a barbarian.
+// dice." At 5-6 players (T&B 5-6 rulebook p. 11): "The number 2 and number
+// 12 discs are available in this game. Do not reroll the dice. Those hexes
+// produce as normal." A 7 has no robber: after the discards the roller
+// moves a barbarian.
 export function withTbRoll(inner: ActionHandler<RollDiceAction>): ActionHandler<RollDiceAction> {
   return (state, action) => {
     if (!isTradersBarbarians(state)) return inner(state, action);
     let dice = action.dice;
     let rng = state.rngState;
     const rerolled: Array<[number, number]> = [];
-    while (dice[0] + dice[1] === 2 || dice[0] + dice[1] === 12) {
-      rerolled.push(dice);
-      [dice, rng] = rollDice(rng);
+    const has2Or12OnBoard = state.board.hexIds.some((id) => {
+      const n = state.board.hexes[id]?.numberToken;
+      return n === 2 || n === 12;
+    });
+    if (!has2Or12OnBoard) {
+      while (dice[0] + dice[1] === 2 || dice[0] + dice[1] === 12) {
+        rerolled.push(dice);
+        [dice, rng] = rollDice(rng);
+      }
     }
     const next = sevenToBarbarian(inner({ ...state, rngState: rng }, { ...action, dice }));
     if (rerolled.length === 0 || !isTradersBarbarians(next)) return next;
@@ -77,7 +85,8 @@ export function withTbSetupCity(
   };
 }
 
-// The scenario's own 25-card deck replaces the base development cards.
+// The scenario's own deck (25 cards, 37 at 5-6) replaces the base
+// development cards.
 // Normal buy rules: the card is hidden and can't be played the turn it is
 // bought (VP cards count at once, revealed when they win the game).
 export function withTbDevCards(inner: ActionHandler<BuyDevCardAction>): ActionHandler<BuyDevCardAction> {

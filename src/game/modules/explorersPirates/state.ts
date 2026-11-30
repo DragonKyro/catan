@@ -23,6 +23,8 @@ import {
   EP_SHIPS_PER_EDGE,
   EP_TRACK_VP,
   EP_TRIBUTE_GOLD,
+  getEpScenario,
+  type EpScenario,
 } from './constants';
 
 // Read helpers for Explorers & Pirates, shared by the engine, the AI and
@@ -33,6 +35,18 @@ export type EpGame = GameState & { explorersPirates: ExplorersPiratesState };
 
 export function isExplorersPirates(state: GameState): state is EpGame {
   return state.explorersPirates !== undefined;
+}
+
+export function epScenarioOf(state: GameState): EpScenario {
+  return getEpScenario(state.settings?.explorersPiratesScenarioId);
+}
+
+export function activeEpMissions(state: GameState): readonly EpMission[] {
+  return epScenarioOf(state).missions;
+}
+
+export function epHasMission(state: GameState, mission: EpMission): boolean {
+  return activeEpMissions(state).includes(mission);
 }
 
 export function patchEp(state: EpGame, fn: (ep: ExplorersPiratesState) => ExplorersPiratesState): EpGame {
@@ -293,13 +307,14 @@ export function settlersOnBoard(state: GameState, playerId: PlayerId): number {
 
 export function epSupply(state: GameState, playerId: PlayerId) {
   const p = state.players.find((x) => x.id === playerId)!;
+  const hasCrews = epScenarioOf(state).hasCrews;
   return {
     roads: EP_PIECES.roads - p.roads.length,
     settlements: EP_PIECES.settlements - plainSettlementsOf(state, playerId).length,
     harbors: EP_PIECES.harbors - harborsOf(state, playerId).length,
     ships: EP_PIECES.ships - shipsOf(state, playerId).length,
     settlers: EP_PIECES.settlers - settlersOnBoard(state, playerId),
-    crews: EP_PIECES.crews - crewsOnBoard(state, playerId),
+    crews: hasCrews ? EP_PIECES.crews - crewsOnBoard(state, playerId) : 0,
   };
 }
 

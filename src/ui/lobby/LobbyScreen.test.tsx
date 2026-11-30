@@ -57,10 +57,17 @@ describe('online lobby game settings', () => {
     expect(box(/Balanced dice/).disabled).toBe(false);
   });
 
-  it('Explorers & Pirates: no map or scenario choice, and no variants', () => {
+  it('Explorers & Pirates: all five scenarios, no map choice, and no variants', () => {
     showLobby(withLobbyRules(defaultLobbyGame(), 'explorersPirates'), 'host');
     expect(screen.queryByLabelText('Map')).toBeNull();
-    expect(screen.queryByLabelText('Scenario')).toBeNull();
+    const scenarios = [...select('Scenario').options].map((o) => o.value);
+    expect(scenarios).toEqual([
+      'landHo',
+      'pirateLairs',
+      'fishForCatan',
+      'spicesForCatan',
+      'explorersPirates',
+    ]);
     const box = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
     // No robber to be friendly; balanced dice still roll the production numbers.
     expect(box(/Friendly Robber/).disabled).toBe(true);

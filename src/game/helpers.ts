@@ -35,9 +35,11 @@ export function getPlayer(state: GameState, playerId: PlayerId): Player {
 // → new paired turn (both markers shift one seat left).
 //
 // 3-4 player games don't use paired rules; turnHolderIndex always equals
-// currentPlayerIndex outside of micro-steps like discard.
+// currentPlayerIndex outside of micro-steps like discard. Rule sets whose
+// 5-6 rules keep the older Special Building Phase instead (Explorers &
+// Pirates) set `settings.specialBuildingPhase`.
 export function usesPairedRules(state: GameState): boolean {
-  return state.players.length >= 5;
+  return state.players.length >= 5 && !state.settings.specialBuildingPhase;
 }
 
 export function pairedPlayer2Index(state: GameState): number | undefined {

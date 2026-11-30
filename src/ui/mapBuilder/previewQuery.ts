@@ -5,12 +5,11 @@
 import { BASE_SCENARIO_ORDER } from '@/game/modules/base/scenarios';
 import { SCENARIO_ORDER } from '@/game/modules/seafarers/board/scenarios';
 import { TRADERS_SCENARIO_ORDER } from '@/game/modules/traders/board/scenarios';
-import { EXPLORERS_PIRATES_SCENARIO_ID } from '@/game/modules/explorersPirates/constants';
+import { EP_SCENARIO_ORDER } from '@/game/modules/explorersPirates/constants';
 
 export type PreviewKind = 'base' | 'seafarers' | 'traders' | 'ck' | 'ep';
 
-// Explorers & Pirates ships one scenario (the Rulebook's complete one).
-const EP_PREVIEW_OPTIONS = [{ id: EXPLORERS_PIRATES_SCENARIO_ID, label: 'Explorers & Pirates' }];
+const EP_PREVIEW_OPTIONS = EP_SCENARIO_ORDER;
 
 export interface PreviewSpec {
   kind: PreviewKind;

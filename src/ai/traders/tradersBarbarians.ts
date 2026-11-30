@@ -143,28 +143,41 @@ function routeEdges(
   return out;
 }
 
-// Where `pid`'s wagon is heading: the plaza wanting its token, or (empty)
-// the plaza with the soonest expected delivery. Null = nothing to do.
+// Where `pid`'s wagon is heading: the nearest plaza wanting its token, or
+// (empty) the plaza with the soonest expected delivery. Null = nothing to do.
 export function wagonTarget(state: GameState, pid: PlayerId): VertexId | null {
   const tb = state.tradersBarbarians;
   const wagon = wagonOf(state, pid);
   if (!tb || !wagon) return null;
-  if (wagon.cargo) return locationById(state, destinationOf(wagon.cargo.good))?.plaza ?? null;
+  const plazaDist = new Map<VertexId, Dist>();
+  for (const loc of tb.locations) plazaDist.set(loc.plaza, distancesTo(state, pid, loc.plaza));
+  const bestPlazaForType = (type: CommodityLocationId, from: VertexId): { plaza: VertexId; dist: number } | null => {
+    let best: { plaza: VertexId; dist: number } | null = null;
+    for (const loc of tb.locations) {
+      if (loc.id !== type) continue;
+      const d = distFrom(plazaDist.get(loc.plaza)!, from);
+      if (!best || d < best.dist - 1e-9 || (Math.abs(d - best.dist) < 1e-9 && loc.plaza < best.plaza)) {
+        best = { plaza: loc.plaza, dist: d };
+      }
+    }
+    return best;
+  };
+  if (wagon.cargo) {
+    return bestPlazaForType(destinationOf(wagon.cargo.good), wagon.vertex)?.plaza ?? locationById(state, destinationOf(wagon.cargo.good))?.plaza ?? null;
+  }
   let best: { plaza: VertexId; score: number } | null = null;
-  const plazaDist = new Map<CommodityLocationId, Dist>();
-  for (const loc of tb.locations) plazaDist.set(loc.id, distancesTo(state, pid, loc.plaza));
   for (const loc of tb.locations) {
     if (loc.stack.length === 0) continue;
     if (loc.plaza === wagon.vertex) continue; // nothing left here to take
-    const reach = distFrom(plazaDist.get(loc.id)!, wagon.vertex);
+    const reach = distFrom(plazaDist.get(loc.plaza)!, wagon.vertex);
     if (reach >= UNREACHABLE) continue;
     // Expected trip on from this plaza, by what is left in the stack.
     const counts = new Map<CommodityGood, number>();
     for (const g of loc.stack) counts.set(g, (counts.get(g) ?? 0) + 1);
     let onward = 0;
     for (const [g, n] of counts) {
-      const dest = plazaDist.get(destinationOf(g))!;
-      onward += (n / loc.stack.length) * Math.min(distFrom(dest, loc.plaza), 40);
+      const dest = bestPlazaForType(destinationOf(g), loc.plaza);
+      onward += (n / loc.stack.length) * Math.min(dest?.dist ?? 40, 40);
     }
     const score = reach + onward;
     if (!best || score < best.score) best = { plaza: loc.plaza, score };
@@ -475,7 +488,7 @@ function routeEdgeValues(state: GameState, pid: PlayerId): Map<EdgeId, number> {
   for (const a of live) {
     const d = distancesTo(state, pid, a.plaza);
     for (const b of tb.locations) {
-      if (b.id === a.id) continue;
+      if (b.plaza === a.plaza || b.id === a.id) continue;
       for (const s of routeEdges(state, pid, b.plaza, d)) add(s.edge, 0.5);
     }
   }

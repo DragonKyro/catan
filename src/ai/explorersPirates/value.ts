@@ -5,6 +5,7 @@ import {
   EP_BONUS_TILE_VP,
   EP_LAIR_CREWS,
 } from '@/game/modules/explorersPirates/constants';
+import { epRegionPoolCounts, type EpRegionPoolCounts } from '@/game/modules/explorersPirates/board';
 import {
   bonusTileHolder,
   epSupply,
@@ -99,17 +100,18 @@ export function epVertexValue(state: GameState, vertexId: VertexId, pid: PlayerI
 
 // ----- Face-down hexes (public pool composition only) -----
 
-// Each region's 16 face-down tiles (Rulebook p. 3): 6 land, 1 sea, 3 gold
-// fields, 3 fish shoals, 3 spice farms. What's been turned over is public,
-// so the rest of the pool is known in aggregate — never per hex.
-const REGION_POOL = { land: 6, sea: 1, gold: 3, shoal: 3, spice: 3 } as const;
-type PoolKind = keyof typeof REGION_POOL;
+// Each region's face-down tiles per scenario and player count. What's been
+// turned over is public, so the rest of the pool is known in aggregate —
+// never per hex.
+type PoolKind = keyof EpRegionPoolCounts;
 
-export function remainingPool(state: GameState, hexId: HexId): Record<PoolKind, number> {
+export function remainingPool(state: GameState, hexId: HexId): EpRegionPoolCounts {
   const ep = state.explorersPirates!;
   const region = ep.regionOf[hexId];
-  const left: Record<PoolKind, number> = { ...REGION_POOL };
-  if (!region) return left;
+  if (!region) return { land: 0, sea: 0, gold: 0, shoal: 0, spice: 0 };
+  const left: EpRegionPoolCounts = {
+    ...epRegionPoolCounts(state.settings?.explorersPiratesScenarioId, state.players.length, region),
+  };
   for (const [h, reg] of Object.entries(ep.regionOf)) {
     if (reg !== region || isUnexplored(state, h)) continue;
     const t = state.board.hexes[h]!.terrain;
