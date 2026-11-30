@@ -950,7 +950,13 @@ export type GamePhase =
   // Explorers & Pirates: the Movement phase after the Action phase, and
   // placing your pirate ship (after a 7 or a successful chase).
   | 'epMovement'
-  | 'epPlacePirate';
+  | 'epPlacePirate'
+  // The Rivals for Catan: the Theme Games' set-up (starting hands, region
+  // arrangement), a decision someone owes (`rivals.pending`), and the end of
+  // your turn (replenish your hand, exchange a card).
+  | 'rivalsSetup'
+  | 'rivalsDecision'
+  | 'rivalsEndOfTurn';
 
 export interface SetupState {
   // 'ship': Explorers & Pirates' third setup round places a ship (with a
@@ -1032,6 +1038,8 @@ export interface GameSettings {
   // Explorers & Pirates: scenario id (`EpScenarioId`: the Mission Guide's
   // four scenarios or the Rulebook's complete one; unset = the complete one).
   explorersPiratesScenarioId?: string;
+  // Rivals for Catan (2-player card game): scenario id (`RivalsScenarioId`).
+  rivalsScenarioId?: string;
   // 5+ players without the paired-player rule: after each turn the other
   // players may build in turn order (the Special Building Phase of the
   // Explorers & Pirates 5-6 rules). Set by createGame; `usesPairedRules`
@@ -1463,6 +1471,8 @@ export interface GameState {
   // Rate for trades with the supply when the player has no harbor
   // (undefined = 4). Explorers & Pirates trades 3:1.
   supplyTradeRate?: number;
+  // ----- The Rivals for Catan (2-player card game) -----
+  rivals?: RivalsState;
 }
 
 // Seafarers island bonus. Every player earns an island's bonus once, on
@@ -2346,7 +2356,315 @@ export type Action =
   | EpDeliverAction
   | EpChasePirateAction
   | EpFishRollAction
-  | EpPlacePirateAction;
+  | EpPlacePirateAction
+  | RivalsBuildCenterAction
+  | RivalsPlayCardAction
+  | RivalsRemoveCardAction
+  | RivalsTradeAction
+  | RivalsReplenishAction
+  | RivalsExchangeAction
+  | RivalsChooseAction;
+
+// ============================================================================
+// The Rivals for Catan (2-player card game)
+// ============================================================================
+
+export type RivalsResource = Resource | 'gold';
+export const RIVALS_RESOURCES: readonly RivalsResource[] = ['wood', 'brick', 'sheep', 'wheat', 'ore', 'gold'];
+
+export type RivalsScenarioId =
+  | 'introductory'
+  | 'eraOfGold'
+  | 'eraOfTurmoil'
+  | 'eraOfProgress'
+  | 'duelOfThePrinces';
+
+export type RivalsThemeSet = 'basic' | 'eraOfGold' | 'eraOfTurmoil' | 'eraOfProgress';
+
+export type RivalsEventDieFace =
+  | 'brigand'
+  | 'trade'
+  | 'celebration'
+  | 'plentifulHarvest'
+  | 'eventCard';
+
+export type RivalsSlotId = 'above' | 'below' | 'above2' | 'below2';
+
+export interface RivalsRegion {
+  id: string;
+  resource: RivalsResource;
+  die: number;
+  // 0..3 resources stored on this region card (its rotation).
+  stored: number;
+  // Gold Cache (Era of Gold region expansion): 0..3 gold stored here (safe from Brigand Attack).
+  goldCache?: number;
+}
+
+// A card together with the back it was drawn with: a card put under a draw
+// stack must go under a stack with the same back (Rulebook p. 16), and
+// several cards exist in more than one set (e.g. the Era of Gold's Goldsmith).
+export interface RivalsCardRef {
+  cardId: string;
+  set: RivalsThemeSet;
+  // Drawn or exchanged at the end of your turn: not usable until your next
+  // turn begins (only matters for Sebastian, played on the opponent's turn).
+  fresh?: boolean;
+}
+
+export interface RivalsPlacedCard {
+  // Catalogue id (e.g. 'abbey', 'marketplace', 'candamir', …).
+  cardId: string;
+  // Theme set back, so removed cards return to a matching draw stack.
+  set: RivalsThemeSet;
+  // Built from the face-up expansion stack: goes back there when removed.
+  fromFaceUp?: boolean;
+  // Town Hall placed on top of a Parish Hall keeps the Parish Hall underneath.
+  underneath?: string;
+}
+
+export interface RivalsSettlementNode {
+  id: string;
+  isCity: boolean;
+  slots: Partial<Record<RivalsSlotId, RivalsPlacedCard>>;
+}
+
+export interface RivalsPrincipality {
+  // Length N (starts at 2). Settlements/cities in left-to-right order.
+  settlements: RivalsSettlementNode[];
+  // Length N + 1 (starts at 3): region i sits above the road position left
+  // of settlement i, so settlement i borders top/bottom regions i and i + 1.
+  topRegions: RivalsRegion[];
+  bottomRegions: RivalsRegion[];
+  // Open road built to the left of settlements[0] or right of settlements[N-1].
+  roadLeft: boolean;
+  roadRight: boolean;
+  hand: RivalsCardRef[];
+}
+
+export interface RivalsDrawStack {
+  id: string;
+  // Every card in the stack has this back.
+  set: RivalsThemeSet;
+  // Top of the stack first.
+  cards: string[];
+}
+
+export interface RivalsSiteRef {
+  settlementIndex: number;
+  slot: RivalsSlotId;
+}
+
+export interface RivalsLogEvent {
+  kind:
+    | 'roll'
+    | 'buildCenter'
+    | 'playCard'
+    | 'removeCard'
+    | 'trade'
+    | 'replenish'
+    | 'exchange'
+    | 'eventCard'
+    | 'choice';
+  playerId: PlayerId;
+  text: string;
+}
+
+// Why a player is choosing resources (labels the prompt and the log line).
+export type RivalsResourceReason =
+  | 'trade' // Trade event: 1 of your choice from your opponent
+  | 'moneylender' // Trade event with a Moneylender: up to 2 from your opponent
+  | 'celebration'
+  | 'reiner' // Reiner the Herald's extra Celebration resource
+  | 'plentifulHarvest'
+  | 'tradeShipsRace'
+  | 'invention'
+  | 'travelingMerchant' // up to 2, paying 1 gold each
+  | 'pharmacy'
+  | 'irmgard'
+  | 'marketplace'; // one of the resources the opponent's matching regions produce
+
+// One decision a player owes before play goes on (Rivals `pending` queue).
+// The head of the queue is asked; `playerId` answers with `rivalsChoose`.
+export type RivalsPending =
+  // Pick resources: `resources` in the answer (length min..count). From the
+  // supply, or from `fromPlayer`'s stock; `allowed` limits the types;
+  // `goldEach` = pay 1 gold per resource taken.
+  | {
+      kind: 'resources';
+      playerId: PlayerId;
+      reason: RivalsResourceReason;
+      count: number;
+      min: number;
+      allowed?: RivalsResource[];
+      fromPlayer?: PlayerId;
+      goldEach?: boolean;
+    }
+  // Give up one of your cards: `site` in the answer (one of `options`). With
+  // `payGold` (Riots) the answer may be `payGold: true` instead. The card
+  // goes under a matching draw stack, or to the discard pile (`toDiscard`).
+  | {
+      kind: 'loseCard';
+      playerId: PlayerId;
+      reason: 'archer' | 'pirateShip' | 'feud' | 'riots';
+      options: RivalsSiteRef[];
+      payGold?: number;
+      toDiscard?: boolean;
+    }
+  // Feud: the Strength Advantage holder names up to 3 of `victimId`'s
+  // buildings (`sites` in the answer); the victim then picks one to lose.
+  | { kind: 'feudSelect'; playerId: PlayerId; victimId: PlayerId }
+  // Look at `victimId`'s hand. Traitor: take 0 or 1 card (`handIndices`).
+  // Fraternal Feuds: put 2 of them under draw stacks with matching backs
+  // (`handIndices` + `stackIds`).
+  | { kind: 'handPick'; playerId: PlayerId; victimId: PlayerId; reason: 'traitor' | 'fraternalFeuds' }
+  // Sebastian the Itinerant Preacher: play it (`use: true`) so the revealed
+  // event doesn't apply to you.
+  | { kind: 'sebastian'; playerId: PlayerId; event: 'riots' | 'feud' | 'fraternalFeuds' }
+  // Theme Games set-up: pick 3 cards (`cardIndices`) from one Basic Set
+  // draw stack (`stackId`), keeping the stack's order.
+  | { kind: 'startingHand'; playerId: PlayerId }
+  // Theme Games set-up: rearrange your 6 starting regions (`top` / `bottom`
+  // = region ids; omit both to keep them).
+  | { kind: 'arrangeRegions'; playerId: PlayerId }
+  // A new settlement's 2 regions, drawn face up: `use: true` swaps which one
+  // is above and which below (`regionIndex` = their column in both rows).
+  | { kind: 'placeRegions'; playerId: PlayerId; regionIndex: number };
+
+export interface RivalsState {
+  scenarioId: RivalsScenarioId;
+  principalities: Record<PlayerId, RivalsPrincipality>;
+  // Center card stacks.
+  roadsLeft: number;
+  settlementsLeft: number;
+  citiesLeft: number;
+  regionDeck: Array<{ resource: RivalsResource; die: number }>;
+  // Draw stacks (Basic + Theme sets).
+  drawStacks: RivalsDrawStack[];
+  // Face-up expansion stack (Merchant Guild / Hedge Tavern / University in single-Theme games).
+  faceUpStack: string[];
+  // Event card deck ('yule' sits 4th from the bottom).
+  eventDeck: string[];
+  lastEventCard?: string | null;
+  // Played action cards etc.; the last entry is the visible top card.
+  discardPile: RivalsCardRef[];
+  // Advantage tokens (+1 VP each). Taken with >= 3 points and strictly more
+  // than the opponent; kept on a tie (Rulebook p. 11).
+  strengthHolder: PlayerId | null;
+  tradeHolder: PlayerId | null;
+  // Decisions owed before play continues (head = the one being asked), and
+  // the phase play returns to once they're answered.
+  pending: RivalsPending[];
+  resumePhase?: 'main' | 'rollOrPlayKnight';
+  // Turn state.
+  productionDie: number | null;
+  eventDie: RivalsEventDieFace | null;
+  forcedProductionDie?: number;
+  forcedCelebration?: boolean;
+  mintsUsedThisTurn: number;
+  exchangedThisTurn: boolean;
+  // Fraternal Feuds during your own turn: you don't replenish at its end.
+  skipReplenishFor?: PlayerId | null;
+  lastEvents?: { seq: number; events: RivalsLogEvent[] };
+}
+
+export interface RivalsBuildCenterAction extends ActionBase {
+  type: 'rivalsBuildCenter';
+  kind: 'road' | 'settlement' | 'city';
+  side?: 'left' | 'right';
+  settlementIndex?: number;
+  // Settlement: put the first of the 2 new regions at the bottom instead of the top.
+  swapRegions?: boolean;
+  // Settlement with a Scout from your hand: the 2 regions you take from the
+  // region stack (indices into `regionDeck`; the first goes on top).
+  scoutPicks?: [number, number];
+}
+
+export interface RivalsPlayCardAction extends ActionBase {
+  type: 'rivalsPlayCard';
+  cardId: string;
+  fromFaceUp?: boolean;
+  // Placement target for Settlement/City or City expansions.
+  settlementIndex?: number;
+  slot?: RivalsSlotId;
+  // Placement target for Region expansions (Gold Cache).
+  regionRow?: 'top' | 'bottom';
+  regionIndex?: number;
+  // Optional parameters for Action cards / on-build effects:
+  die?: number; // Brigitta (1..6)
+  // Resources received / demanded: Goldsmith, Merchant Caravan, Staple House,
+  // Fairgrounds, Brigands (its one type), Merchant, Trade Master, Voyage of
+  // Plunder; Tithe Barn ('wheat' or 'sheep').
+  resources?: RivalsResource[];
+  // Brigands / Gudrun: how many to demand.
+  count?: number;
+  // Merchant Caravan: the 2 you discard. Merchant: the 1 you give back.
+  // Drill Ground / Building Crane: [the resource you save].
+  giveResources?: RivalsResource[];
+  targetSlot?: RivalsSiteRef; // Arsonist target / Relocation first card
+  secondSlot?: RivalsSiteRef; // Relocation second card
+  swapRegions?: [{ row: 'top' | 'bottom'; index: number }, { row: 'top' | 'bottom'; index: number }]; // Relocation
+  // Library: take this card from a draw stack (optional).
+  libraryPick?: { stackId: string; index: number };
+  // Guido / Gustav: the discard pile card to take (index into `discardPile`).
+  discardIndex?: number;
+  // Doctor: the city whose Bath House you use (settlement index).
+  bathCity?: number;
+}
+
+export interface RivalsRemoveCardAction extends ActionBase {
+  type: 'rivalsRemoveCard';
+  settlementIndex: number;
+  slot: RivalsSlotId;
+}
+
+export interface RivalsTradeAction extends ActionBase {
+  type: 'rivalsTrade';
+  mode: 'bank3to1' | 'ship2to1' | 'largeShip2to1' | 'mint1to1';
+  give: RivalsResource;
+  receive: RivalsResource;
+  // For largeShip2to1: which neighboring region of the Large Trade Ship pays the 2 resources.
+  settlementIndex?: number;
+  slot?: RivalsSlotId;
+  regionSide?: 'left' | 'right';
+}
+
+// End of turn ('rivalsEndOfTurn'): draw the top card of `stackId`, or (over
+// the hand limit) put hand card `discardHandIndex` under `stackId`.
+export interface RivalsReplenishAction extends ActionBase {
+  type: 'rivalsReplenish';
+  stackId: string;
+  discardHandIndex?: number;
+}
+
+// End of turn, once your hand is at its limit: put hand card `putHandIndex`
+// under `putStackId`, then take the top card of `takeStackId` — or pay
+// `payResources` (2; 1 with a Parish Hall, 0 with a Town Hall) and take the
+// card at `pickIndex` of that stack.
+export interface RivalsExchangeAction extends ActionBase {
+  type: 'rivalsExchange';
+  putHandIndex: number;
+  putStackId: string;
+  takeStackId: string;
+  pickIndex?: number;
+  payResources?: RivalsResource[];
+}
+
+// Answer the head of `rivals.pending` (see `RivalsPending` for which fields
+// each kind reads).
+export interface RivalsChooseAction extends ActionBase {
+  type: 'rivalsChoose';
+  resources?: RivalsResource[];
+  site?: RivalsSiteRef;
+  sites?: RivalsSiteRef[];
+  payGold?: boolean;
+  handIndices?: number[];
+  stackIds?: string[];
+  stackId?: string;
+  cardIndices?: number[];
+  use?: boolean;
+  top?: string[];
+  bottom?: string[];
+}
 
 export type ActionType = Action['type'];
 

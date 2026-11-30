@@ -59,6 +59,13 @@ import {
 import { generateExplorersPiratesBoard, type EpBoardSetup } from './modules/explorersPirates/board';
 import { initialExplorersPiratesState } from './modules/explorersPirates/init';
 import { placeEpStartingPieces } from './modules/explorersPirates/setup';
+import {
+  DEFAULT_RIVALS_SCENARIO_ID,
+  RIVALS_EXPANSION_ID,
+  getRivalsScenario,
+} from './modules/rivals/catalogue';
+import { initialRivalsState } from './modules/rivals/init';
+import { syncPlayerFromPrincipality } from './modules/rivals/state';
 import { shuffle } from './rng';
 import { emptyBank, bankFull } from './resources';
 import { emptyCommodities, commoditiesFull } from './commodities';
@@ -217,6 +224,27 @@ export function createGame(opts: CreateGameOptions): GameState {
   const hasCitiesKnights = expansions.includes(CITIES_AND_KNIGHTS_EXPANSION_ID);
   const hasTraders = expansions.includes(TRADERS_EXPANSION_ID);
   const hasExplorers = expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID);
+  const hasRivals = expansions.includes(RIVALS_EXPANSION_ID);
+
+  // The Rivals for Catan is a standalone 2-player card game.
+  if (hasRivals) {
+    if (numPlayers !== 2) {
+      throw new Error(`The Rivals for Catan is a 2-player card game (got ${numPlayers} players).`);
+    }
+    if (expansions.length > 1) {
+      throw new Error('The Rivals for Catan cannot be combined with other expansions.');
+    }
+    const v = opts.settings?.tradersVariants;
+    if (v && (v.friendlyRobber || v.strongestPorts || v.eventCards)) {
+      throw new Error('The Traders & Barbarians variants cannot be used with The Rivals for Catan.');
+    }
+    if (opts.settings?.customMap) {
+      throw new Error('The Rivals for Catan uses principalities, not a board map.');
+    }
+    if (opts.settings?.balancedDice) {
+      throw new Error('Balanced dice can’t be used with The Rivals for Catan: it rolls its own production and event dice.');
+    }
+  }
 
   // Explorers & Pirates plays its own board and turn (3-6 players; Land Ho!
   // is 3-4 players). It doesn't combine with the other expansions or the T&B
@@ -290,7 +318,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   // Base-game maps tied to (or ruled out by) an expansion: the C&K first-game
   // board needs C&K; Gold Rush / Volcano can't be played with it.
   const baseMap =
-    !customMap && !hasTraders && !hasExplorers && !expansions.includes(SEAFARERS_EXPANSION_ID)
+    !customMap && !hasTraders && !hasExplorers && !hasRivals && !expansions.includes(SEAFARERS_EXPANSION_ID)
       ? getBaseScenario(baseScenarioId)
       : undefined;
   if (baseMap && !baseScenarioAllowed(baseMap, expansions)) {
@@ -305,6 +333,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   }
   const scenarioVp = ((): number | undefined => {
     if (customMap) return customMap.defaultVpToWin;
+    if (hasRivals) return getRivalsScenario(opts.settings?.rivalsScenarioId).defaultVpToWin;
     if (hasExplorers) return getEpScenario(opts.settings?.explorersPiratesScenarioId).defaultVpToWin;
     if (hasTraders) {
       const sc = getTradersScenario(tradersScenarioId ?? 'riversOfCatan');
@@ -338,7 +367,8 @@ export function createGame(opts: CreateGameOptions): GameState {
   if (balancedDice && tradersVariants?.eventCards) {
     throw new Error("Balanced dice can't be combined with Catan Event Cards: the cards replace the dice.");
   }
-  const discardLimit = opts.settings?.discardLimit ?? (numPlayers === 2 ? TWO_PLAYER_DISCARD_LIMIT : undefined);
+  const discardLimit =
+    opts.settings?.discardLimit ?? (numPlayers === 2 && !hasRivals ? TWO_PLAYER_DISCARD_LIMIT : undefined);
   const settings: GameSettings = {
     numPlayers,
     victoryPointsToWin:
@@ -363,6 +393,11 @@ export function createGame(opts: CreateGameOptions): GameState {
           setupRounds: 3 as const,
           // E&P 5-6 rules: the Special Building Phase, not paired turns.
           ...(numPlayers >= 5 ? { specialBuildingPhase: true } : {}),
+        }
+      : {}),
+    ...(hasRivals
+      ? {
+          rivalsScenarioId: getRivalsScenario(opts.settings?.rivalsScenarioId).id ?? DEFAULT_RIVALS_SCENARIO_ID,
         }
       : {}),
   };
@@ -723,6 +758,13 @@ export function createGame(opts: CreateGameOptions): GameState {
     : undefined;
   if (explorersPirates) robberActive = false;
 
+  let rivals: GameState['rivals'];
+  if (hasRivals) {
+    [rivals, rng] = initialRivalsState(settings.rivalsScenarioId, playerOrder, rng);
+    devCardDeck = [];
+    robberActive = false;
+  }
+
   const game: GameState = {
     settings,
     rngState: rng,
@@ -730,9 +772,9 @@ export function createGame(opts: CreateGameOptions): GameState {
     players,
     playerOrder,
     currentPlayerIndex: 0,
-    // Beginner boards start at the first roll; everything else places its
-    // starting pieces in the setup rounds.
-    ...(startingSetup
+    // Beginner boards and Rivals for Catan start at the first roll; everything
+    // else places its starting pieces in the setup rounds.
+    ...(startingSetup || rivals
       ? { phase: 'rollOrPlayKnight' as const }
       : {
           phase: 'setupRound1' as const,
@@ -816,7 +858,19 @@ export function createGame(opts: CreateGameOptions): GameState {
           setupBlockedVertices: tradersBarbariansBoard?.setupBlocked,
         }
       : {}),
+    ...(rivals
+      ? {
+          rivals,
+          noLongestRoad: true,
+          noLargestArmy: true,
+        }
+      : {}),
   };
+  // Rivals: the Theme Games open with the set-up decisions (starting hands,
+  // rearranging regions); the Introductory Game at the first roll.
+  if (rivals) {
+    return syncPlayerFromPrincipality({ ...game, rivals, phase: rivals.pending.length > 0 ? 'rivalsSetup' : 'rollOrPlayKnight' });
+  }
   // Explorers & Pirates, Land Ho!: the starting pieces are printed on the
   // map, so the game opens at the first roll.
   return explorersPirates ? placeEpStartingPieces(game) : game;

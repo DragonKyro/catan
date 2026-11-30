@@ -509,8 +509,9 @@ export const useLogStore = create<LogStore>((set, get) => ({
       case 'rollDice': {
         // Log the roll itself only — per-player resource gains are derivable
         // from the board, so the log stays uncluttered. (With Catan Event
-        // Cards there are no dice: tradersLog names the flipped card.)
-        if (!after.eventCards) {
+        // Cards there are no dice: tradersLog names the flipped card. The
+        // Rivals for Catan logs its production + event die from lastEvents.)
+        if (!after.eventCards && !after.rivals) {
           append.push({
             id: stamp(),
             kind: 'roll',
@@ -774,6 +775,12 @@ export const useLogStore = create<LogStore>((set, get) => ({
     // Explorers & Pirates: exploration, ships, missions, the pirate ship.
     for (const line of explorersPiratesLogLines(before, action, after)) {
       append.push({ id: stamp(), kind: 'seafarers', ...line });
+    }
+    // The Rivals for Catan log events.
+    if (after.rivals?.lastEvents && after.rivals.lastEvents.seq !== before.rivals?.lastEvents?.seq) {
+      for (const ev of after.rivals.lastEvents.events) {
+        append.push({ id: stamp(), kind: 'seafarers', player: ev.playerId, text: ev.text });
+      }
     }
     // T&B Merchant Trains voting round + Catan Event Cards (same plain-text
     // entry shape as the Seafarers lines).

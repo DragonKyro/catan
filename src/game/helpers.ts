@@ -61,6 +61,10 @@ export function isPairedPlayer2(state: GameState): boolean {
 // that's the player at currentPlayerIndex; during discard it's the first
 // player in the required map (per turn order).
 export function getActingPlayerId(state: GameState): PlayerId {
+  // The Rivals for Catan: whoever owes the decision at the head of the queue
+  // (an opponent answering an attack, the Theme Games' set-up, …).
+  const rivalsPending = state.rivals?.pending?.[0];
+  if (rivalsPending) return rivalsPending.playerId;
   if (state.phase === 'discard' && state.discardState) {
     const required = state.discardState.required;
     for (const id of state.playerOrder) {

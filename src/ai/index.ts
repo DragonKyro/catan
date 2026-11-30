@@ -23,6 +23,7 @@ import { chooseFishSwap } from './traders/fish';
 import { chooseCitiesAndKnightsAction, isCitiesAndKnights } from './citiesAndKnights';
 import { chooseTradersBarbariansAction } from './traders/tradersBarbarians';
 import { chooseExplorersPiratesAction } from './explorersPirates';
+import { chooseRivalsAction } from './rivals';
 import { withPersona, type HeuristicPersona, type PersonaId } from './persona';
 
 function randomDice(): [number, number] {
@@ -43,6 +44,12 @@ export function chooseAction(
 }
 
 function chooseActionAs(state: GameState, playerId: PlayerId): Action | null {
+  // The Rivals for Catan (2-player card game).
+  if (state.rivals) {
+    const rv = chooseRivalsAction(state, playerId, randomDice);
+    if (rv !== undefined) return rv;
+  }
+
   // Explorers & Pirates plays its own setup, turn and Movement phase (ships,
   // settlers, crews, missions, the pirate ship).
   if (state.explorersPirates) {

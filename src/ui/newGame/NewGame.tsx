@@ -70,7 +70,8 @@ export function NewGame({ onBack }: Props = {}) {
 
   const scenario = activeScenario(expansions);
   // Seafarers, T&B and Explorers & Pirates bring their own boards.
-  const usesBaseMap = !expansions.seafarers && !expansions.traders && !expansions.explorersPirates;
+  const usesBaseMap =
+    !expansions.seafarers && !expansions.traders && !expansions.explorersPirates && !expansions.rivals;
   // Fun Maps and Cities & Knights bring their own seat limits.
   const isFunMap =
     scenario.kind === 'base' &&
@@ -89,6 +90,12 @@ export function NewGame({ onBack }: Props = {}) {
   const tbVariants = !customMap ? activeVariants(expansions) : undefined;
   const ruleBlocked: Partial<Record<keyof RuleOptionsValue, string>> = {
     ...(expansions.explorersPirates && !customMap ? { friendlyRobber: 'Explorers & Pirates has no robber' } : {}),
+    ...(expansions.rivals && !customMap
+      ? {
+          friendlyRobber: 'The Rivals for Catan has no robber',
+          balancedDice: 'The Rivals for Catan rolls its own production and event dice',
+        }
+      : {}),
     ...(tbVariants?.eventCards ? { balancedDice: 'The Catan Event Cards replace the dice' } : {}),
   };
   const friendlyRobber = ruleOptions.friendlyRobber && !ruleBlocked.friendlyRobber;
@@ -137,6 +144,10 @@ export function NewGame({ onBack }: Props = {}) {
         explorersPiratesScenarioId:
           !customMap && expansions.explorersPirates
             ? expansions.explorersPiratesScenarioId
+            : undefined,
+        rivalsScenarioId:
+          !customMap && expansions.rivals
+            ? expansions.rivalsScenarioId
             : undefined,
         // The Friendly Robber (any game with a robber) and, with a T&B
         // scenario, its other variants; balanced dice with any game.
@@ -193,7 +204,7 @@ export function NewGame({ onBack }: Props = {}) {
   const previewBaseScenarioId = usesBaseMap ? expansions.baseScenarioId : undefined;
   const previewCaption = customMap
     ? `${customMap.name} (${numPlayers}p)`
-    : scenario.kind === 'traders' || scenario.kind === 'explorersPirates'
+    : scenario.kind === 'traders' || scenario.kind === 'explorersPirates' || scenario.kind === 'rivals'
       ? `${scenario.name} (${numPlayers}p)`
       : isFunMap
         ? `${scenario.name} (${numPlayers}p)`
@@ -412,6 +423,9 @@ export function NewGame({ onBack }: Props = {}) {
           }
           explorersPiratesScenarioId={
             expansions.explorersPirates ? expansions.explorersPiratesScenarioId : undefined
+          }
+          rivalsScenarioId={
+            expansions.rivals ? expansions.rivalsScenarioId : undefined
           }
           customMap={customMap ?? undefined}
           caption={previewCaption}

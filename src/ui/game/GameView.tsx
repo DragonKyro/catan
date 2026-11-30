@@ -3,6 +3,9 @@ import { useGameStore } from '@/store/gameStore';
 import { useNetworkStore } from '@/store/networkStore';
 import { DialogShell } from '@/ui/shared/DialogShell';
 import { Board } from './Board';
+import { RivalsBoard } from './rivals/RivalsBoard';
+import { RivalsHandStrip } from './rivals/RivalsHandStrip';
+import { RivalsPlayersPanel } from './rivals/RivalsPlayersPanel';
 import { AIDriver } from './AIDriver';
 import { TurnTimer } from './TurnTimer';
 import { ConnectionStatusOverlay } from './ConnectionStatusOverlay';
@@ -117,10 +120,11 @@ export function GameView() {
       <BoardAnimations />
 
       <main className="gameview-board">
-        <Board />
+        {game.rivals ? <RivalsBoard /> : <Board />}
         <div className="gameview-dice-overlay">
           <GameClock />
-          <DiceDisplay />
+          {/* Rivals shows its production / event dice in the center row. */}
+          {!game.rivals && <DiceDisplay />}
           <TurnTimer />
         </div>
         <div className="gameview-topctrls">
@@ -142,6 +146,8 @@ export function GameView() {
           >
             ⌂
           </button>
+          {/* Rivals prints its costs on the cards and has no development cards. */}
+          {!game.rivals && (
           <div className="gameview-topctrl-pop">
             <button
               type="button"
@@ -158,8 +164,9 @@ export function GameView() {
             </button>
             {showCosts && <CostCheatsheet onClose={() => setShowCosts(false)} />}
           </div>
+          )}
           {/* Explorers & Pirates has no development cards. */}
-          {!game.explorersPirates && (
+          {!game.explorersPirates && !game.rivals && (
           <div className="gameview-topctrl-pop">
             <button
               type="button"
@@ -236,7 +243,7 @@ export function GameView() {
           place (it has its own buttons) and the strip grows to fit it: the
           board above shrinks a little but stays in full view. */}
       <section className={`gameview-bottom${composingTrade ? ' is-trading' : ''}`}>
-        <HandPanel />
+        {game.rivals ? <RivalsHandStrip /> : <HandPanel />}
         {composingTrade ? (
           <div className="gameview-trade-compose">
             {tradeDialog}
@@ -262,8 +269,8 @@ export function GameView() {
           </button>
         </div>
         <SidePanelTabs showChat={isOnline} />
-        <OpponentPanel />
-        <BankPanel />
+        {game.rivals ? <RivalsPlayersPanel /> : <OpponentPanel />}
+        {!game.rivals && <BankPanel />}
       </aside>
 
       {error && (

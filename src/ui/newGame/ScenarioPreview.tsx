@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { createGame } from '@/game/createGame';
 import { BoardSVG } from '@/ui/game/BoardSVG';
+import { RivalsBoard } from '@/ui/game/rivals/RivalsBoard';
 import type { CustomMap } from '@/game/customMap/types';
 import { EXPLORERS_PIRATES_EXPANSION_ID } from '@/game/modules/explorersPirates/constants';
+import { RIVALS_EXPANSION_ID } from '@/game/modules/rivals/catalogue';
 import './ScenarioPreview.css';
 
 interface Props {
@@ -12,6 +14,7 @@ interface Props {
   baseScenarioId?: string;
   tradersScenarioId?: string;
   explorersPiratesScenarioId?: string;
+  rivalsScenarioId?: string;
   // When set, the preview renders this custom map instead of any
   // scenario / expansion selection.
   customMap?: CustomMap;
@@ -38,6 +41,7 @@ export function ScenarioPreview({
   baseScenarioId,
   tradersScenarioId,
   explorersPiratesScenarioId,
+  rivalsScenarioId,
   customMap,
   caption,
   seed = 12345,
@@ -61,6 +65,7 @@ export function ScenarioPreview({
               baseScenarioId,
               tradersScenarioId,
               explorersPiratesScenarioId,
+              rivalsScenarioId,
             },
         randomizeTurnOrder: false,
       });
@@ -68,9 +73,11 @@ export function ScenarioPreview({
     } catch (e) {
       return { game: null, error: e instanceof Error ? e.message : String(e) };
     }
-  }, [numPlayers, expansions, scenarioId, baseScenarioId, tradersScenarioId, explorersPiratesScenarioId, customMap, seed]);
+  }, [numPlayers, expansions, scenarioId, baseScenarioId, tradersScenarioId, explorersPiratesScenarioId, rivalsScenarioId, customMap, seed]);
 
-  const defaultCaption = expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID)
+  const defaultCaption = expansions.includes(RIVALS_EXPANSION_ID)
+    ? `Rivals for Catan (${numPlayers}p)`
+    : expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID)
     ? `Explorers & Pirates (${numPlayers}p)`
     : scenarioId
     ? `${scenarioId} (${numPlayers}p)`
@@ -85,6 +92,8 @@ export function ScenarioPreview({
       <div className="scenario-preview-frame">
         {result.error ? (
           <div className="scenario-preview-error">{result.error}</div>
+        ) : result.game!.rivals ? (
+          <RivalsBoard game={result.game!} />
         ) : (
           <BoardSVG game={result.game!} className="scenario-preview-board" />
         )}

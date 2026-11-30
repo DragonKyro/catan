@@ -45,6 +45,7 @@ import {
   epModeHint,
   epPhaseHint,
 } from '@/ui/game/explorersPirates/ExplorersPiratesActions';
+import { RivalsActionBar } from '@/ui/game/rivals/RivalsActions';
 import './ActionBar.css';
 
 export function ActionBar() {
@@ -99,6 +100,10 @@ export function ActionBar() {
   if (player.isAI && phase !== 'gameOver') {
     return null;
   }
+
+  // The Rivals for Catan: its own turn (roll, Action phase, end of turn;
+  // decisions in the prompt over the board).
+  if (game.rivals) return wrap(<RivalsActionBar game={game} acting={acting} />);
 
   const hasCK = game.settings.expansions.includes(CITIES_AND_KNIGHTS_EXPANSION_ID);
   const hasTraders = game.settings.expansions.includes(TRADERS_EXPANSION_ID);

@@ -9,6 +9,7 @@ import { calculateIslandBonusVp } from '../modules/seafarers/islandBonus';
 import { calculateTribeVp } from '../modules/seafarers/tribe';
 import { calculateClothVp } from '../modules/seafarers/cloth';
 import { calculateExplorersPiratesVp } from '../modules/explorersPirates/state';
+import { calculateRivalsVp, isRivals } from '../modules/rivals/state';
 
 // Cities & Knights — 2 VP per metropolis the player owns (1 each at level 4
 // temporary, locked at level 5 permanent — either way it's still 2 VP).
@@ -69,6 +70,7 @@ export function calculateVictoryPoints(
 ): number {
   const player = state.players.find((p) => p.id === playerId);
   if (!player) return 0;
+  if (isRivals(state)) return calculateRivalsVp(state, playerId);
   const ckActive = state.settings.expansions.includes(
     CITIES_AND_KNIGHTS_EXPANSION_ID,
   );

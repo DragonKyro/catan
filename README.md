@@ -53,6 +53,8 @@ All eight also play at 5–6 players: Gold Rush, Pond, Black Forest and Lakes (f
 
 **Explorers & Pirates expansion** (3–6 players; the 2025 Mission Guide and Rulebook, and the 2020 5–6 extension: its boards and the Special Building Phase): all five scenarios — **1. Land Ho!** (8 VP, 3–4 players, starting pieces printed on the map, no pirate), **2. Pirate Lairs** (12 VP), **3. Fish for Catan** (15 VP), **4. Spices for Catan** (15 VP) and **5. Explorers & Pirates** (17 VP). Start on the western island with a harbor settlement, a settlement, a road and a ship carrying a settler; the parrot and goose seas to the east lie face down. Each turn: roll, build (roads, settlements, harbor settlements for 2 VP, ships, settlers, crews; trade 3:1 or for gold), then move your ships (4 edges, 6 for a wool). A ship touching a face-down hex turns it over: land with a fresh number, gold fields held by pirate lairs, spice farms, fish shoals. Settlers found settlements from a ship; three crews capture a lair (2 gold + track spaces; the hero gets one more) and its gold field then pays 2 gold per building; fish hauls (a die roll fills a shoal) and spice sacks (put a crew on the farm first — it also gives you Swift Voyage, Fast Gold or Pirate Bonus) go to the Council of Catan. Each mission track pays VP per space and a bonus tile to its leader. A 7 brings out your pirate ship: it robs ships on its hex and charges tribute to everyone sailing past; chase it away with a 6. Anyone who gets nothing on a roll takes 1 gold. With 5–6 players, after each turn the others may build in turn order (no trades, ship moves or gold).
 
+**The Rivals for Catan** (2 players, the 2020 4th-edition rulebook; hot-seat or against the AI — not in the online lobby yet): **The First Catanians** (the Introductory Game, 7 VP at the end of your turn), **The Era of Gold**, **The Era of Turmoil**, **The Era of Progress** (12 VP each) and **The Duel of the Princes** (all three Theme Sets without their half-moon cards, 13 VP). Each principality is a row of settlements and cities between regions that store up to 3 resources each. Every turn: roll the production and event dice (Brigand Attack, Trade, Celebration, Plentiful Harvest or an event card), build roads, settlements and cities and play buildings, heroes, trade ships and action cards from your hand, trade 3:1 (2:1 with a trade ship); then refill your hand (3 cards + 1 per progress point) and exchange a card — cards you get then wait for your next turn. The hero token (most strength, 3+) and the trade token (most commerce, 3+) are worth 1 VP each and stay with their holder on a tie. The Theme Games add their face-up stack (Merchant Guilds, Hedge Taverns or Universities), city and region expansions, card requirements, attacks and defences, and the players choose their starting cards and arrangement. Every choice the rulebook gives a player is theirs: what to take on a Trade or Celebration, which card to lose to an Archer, Feud or Riots, whether to play Sebastian, which stack a card goes under.
+
 **Traders & Barbarians variants** — work with any game (Event Cards: all but Cities & Knights), ticked on the New Game screen:
 
 - **Friendly Robber** — the robber can't go to a hex with a building of a player who has only 2 VPs (desert fallback, and no stealing from them)
@@ -172,12 +174,22 @@ One checklist, in build order: the app itself, then each game with its player ex
 
 ### 7. Rivals for Catan (2-player card game)
 
-- [ ] Base game
-- [ ] Era of Gold
-- [ ] Era of Turmoil
-- [ ] Era of Progress
+- [x] Base game (The First Catanians, 7 VP)
+- [x] Era of Gold (12 VP)
+- [x] Era of Turmoil (12 VP)
+- [x] Era of Progress (12 VP)
+- [x] The Duel of the Princes (all three Theme Sets combined, 13 VP)
+- [x] Audited against the 2020 rulebook: card costs and symbols from its card pictures, every choice it gives a player made by that player, the end-of-turn replenish / exchange, sticky advantage tokens, the Theme Games' set-up
+- [ ] Online play (the lobby doesn't offer Rivals yet: hot-seat and vs AI only)
+- [ ] The region stack's numbers: the rulebook pictures only 2 of its 12 cards (a Gold Field 2, a Mountains 4); the rest are assumed. Nine Basic Set cards aren't pictured either (three production boosters, four trade ships, Inga, Osmund)
 - [ ] Era of Barbarians
 - [ ] Era of Merchants
+
+### 8. Starfarers
+
+- [ ] Catan: Starfarers (3–4 players)
+- [ ] Starfarers 5–6 player extension
+- [ ] Starfarers Duel (2-player game)
 
 ### Fun Map ideas (optional backlog, not on the roadmap)
 

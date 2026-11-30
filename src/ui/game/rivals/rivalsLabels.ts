@@ -1,0 +1,237 @@
+import type {
+  RivalsEventDieFace,
+  RivalsPending,
+  RivalsResource,
+  RivalsResourceReason,
+  RivalsSlotId,
+  RivalsThemeSet,
+} from '@/game/types';
+import { RIVALS_RESOURCES } from '@/game/types';
+import type { RivalsCardKind } from '@/game/modules/rivals/catalogue';
+import { RIVALS_EVENT_NAMES } from '@/game/modules/rivals/catalogue';
+
+// Display names for The Rivals for Catan: the rulebook's words (lumber,
+// wool, grain; forest, pasture, fields…), not the engine's ids.
+
+export const RV_ICON: Record<RivalsResource, string> = {
+  wood: '🌲',
+  brick: '🧱',
+  sheep: '🐑',
+  wheat: '🌾',
+  ore: '🪨',
+  gold: '🪙',
+};
+
+export const RV_RESOURCE_NAME: Record<RivalsResource, string> = {
+  wood: 'Lumber',
+  brick: 'Brick',
+  sheep: 'Wool',
+  wheat: 'Grain',
+  ore: 'Ore',
+  gold: 'Gold',
+};
+
+export const RV_REGION_NAME: Record<RivalsResource, string> = {
+  wood: 'Forest',
+  brick: 'Hills',
+  sheep: 'Pasture',
+  wheat: 'Fields',
+  ore: 'Mountains',
+  gold: 'Gold Field',
+};
+
+export const RV_SET_NAME: Record<RivalsThemeSet, string> = {
+  basic: 'Basic Set',
+  eraOfGold: 'Era of Gold',
+  eraOfTurmoil: 'Era of Turmoil',
+  eraOfProgress: 'Era of Progress',
+};
+
+export const RV_KIND_NAME: Record<RivalsCardKind, string> = {
+  action: 'Action',
+  building: 'Building',
+  cityBuilding: 'City building',
+  unitHero: 'Hero',
+  unitTradeShip: 'Trade ship',
+  unitOther: 'Unit',
+  regionExpansion: 'Region expansion',
+};
+
+export const RV_SLOT_NAME: Record<RivalsSlotId, string> = {
+  above: 'above',
+  below: 'below',
+  above2: 'above (2nd)',
+  below2: 'below (2nd)',
+};
+
+// "Basic Set 1", "Era of Gold 2", "Era of Gold" (one per Theme Set in the Duel).
+export function stackLabel(stack: { id: string; set: RivalsThemeSet }): string {
+  const m = /-(\d+)$/.exec(stack.id);
+  return m ? `${RV_SET_NAME[stack.set]} ${m[1]}` : RV_SET_NAME[stack.set];
+}
+
+export function costParts(cost: Partial<Record<RivalsResource, number>>): string {
+  const parts = RIVALS_RESOURCES.filter((r) => (cost[r] ?? 0) > 0).map((r) => `${cost[r]}${RV_ICON[r]}`);
+  return parts.length > 0 ? parts.join(' ') : 'free';
+}
+
+export function costWords(cost: Partial<Record<RivalsResource, number>>): string {
+  const parts = RIVALS_RESOURCES.filter((r) => (cost[r] ?? 0) > 0).map(
+    (r) => `${cost[r]} ${RV_RESOURCE_NAME[r].toLowerCase()}`,
+  );
+  return parts.length > 0 ? parts.join(', ') : 'free';
+}
+
+// A multiset of resources as "2 ore, 1 gold".
+export function listWords(list: readonly RivalsResource[]): string {
+  if (list.length === 0) return 'nothing';
+  const counts = new Map<RivalsResource, number>();
+  for (const r of list) counts.set(r, (counts.get(r) ?? 0) + 1);
+  return [...counts].map(([r, n]) => `${n} ${RV_RESOURCE_NAME[r].toLowerCase()}`).join(', ');
+}
+
+export const RV_EVENT_DIE: Record<RivalsEventDieFace, { icon: string; name: string; text: string }> = {
+  brigand: {
+    icon: '🗡',
+    name: 'Brigand Attack',
+    text: 'Resolved before production: a player with more than 7 resources (not counting the regions beside a Storehouse, nor Gold Caches) loses all their gold and wool.',
+  },
+  trade: {
+    icon: '⚖️',
+    name: 'Trade',
+    text: 'The Trade Advantage holder takes 1 resource of their choice from their opponent (up to 2 with a Moneylender).',
+  },
+  celebration: {
+    icon: '🎉',
+    name: 'Celebration',
+    text: 'The player with the most skill points takes 1 resource of their choice; on a tie both do.',
+  },
+  plentifulHarvest: {
+    icon: '🌻',
+    name: 'Plentiful Harvest',
+    text: 'Each player takes 1 resource of their choice (Toll Bridges and Pirate Ships add gold).',
+  },
+  eventCard: {
+    icon: '❓',
+    name: 'Event card',
+    text: 'The roller reveals the top event card and both players resolve it.',
+  },
+};
+
+export const RV_EVENT_CARD_TEXT: Record<string, string> = {
+  yule: 'The event deck is rebuilt and the next card is revealed.',
+  feud: "The Strength Advantage holder names 3 of the opponent's buildings; the opponent gives one of them up.",
+  fraternalFeuds:
+    "The Strength Advantage holder looks at the opponent's hand and puts 2 of those cards under draw stacks.",
+  invention: 'Each player takes 1 resource of choice per building with a progress point (at most 2).',
+  tradeShipsRace: 'The player with the most trade ships (at least 1) takes 1 resource of choice; on a tie both do.',
+  travelingMerchant: 'Each player may take up to 2 resources of choice, paying 1 gold for each.',
+  yearOfPlenty: 'Each region beside a Storehouse or an Abbey gains 1 resource.',
+  giftForThePrince: 'Each player receives 1 gold per unit with at least 1 strength point.',
+  riots: 'Each player with units that have strength or commerce points pays 1 gold (2 with 3+ such units) or gives one of them up.',
+  plague: 'Regions beside a city lose 1 resource (unless the city has a Bath House); each Pharmacy pays 1 resource of choice.',
+};
+
+export function eventCardName(id: string): string {
+  return RIVALS_EVENT_NAMES[id] ?? id;
+}
+
+// Why a player is picking resources: the prompt's explanation.
+export const RV_RESOURCE_REASON: Record<RivalsResourceReason, { title: string; text: string }> = {
+  trade: {
+    title: 'Trade event',
+    text: 'You hold the Trade Advantage: take 1 resource of your choice from your opponent.',
+  },
+  moneylender: {
+    title: 'Trade event — Moneylender',
+    text: 'You hold the Trade Advantage and a Moneylender: take up to 2 resources from your opponent.',
+  },
+  celebration: {
+    title: 'Celebration',
+    text: 'You have the most skill points (or are tied for them): take 1 resource of your choice.',
+  },
+  reiner: {
+    title: 'Celebration — Reiner the Herald',
+    text: 'Reiner the Herald made this a Celebration: take your resources of choice (Reiner gives you 1 more).',
+  },
+  plentifulHarvest: {
+    title: 'Plentiful Harvest',
+    text: 'Each player takes 1 resource of their choice.',
+  },
+  tradeShipsRace: {
+    title: 'Trade Ships Race',
+    text: 'You have the most trade ships: take 1 resource of your choice.',
+  },
+  invention: {
+    title: 'Invention',
+    text: 'Take 1 resource of your choice per building with a progress point (at most 2).',
+  },
+  travelingMerchant: {
+    title: 'Traveling Merchant',
+    text: 'You may take up to 2 resources of your choice, paying 1 gold for each.',
+  },
+  pharmacy: {
+    title: 'Plague — Pharmacy',
+    text: 'Your Pharmacy gives you 1 resource of your choice for each Pharmacy you have.',
+  },
+  irmgard: {
+    title: 'Irmgard, Keeper of the Light',
+    text: 'You lost a card to an attack or an event: take 1 resource of your choice.',
+  },
+  marketplace: {
+    title: 'Marketplace',
+    text: "The number rolled shows on more of your opponent's regions than yours: take 1 resource their matching regions produce.",
+  },
+};
+
+const LOSE_REASON: Record<'archer' | 'pirateShip' | 'feud' | 'riots', string> = {
+  archer: 'Archer',
+  pirateShip: 'Pirate Ship',
+  feud: 'Feud',
+  riots: 'Riots',
+};
+
+// What a decision is about, in a few words — shown to everyone (it names
+// no hidden card).
+export function pendingSummary(p: RivalsPending): string {
+  switch (p.kind) {
+    case 'resources':
+      return p.fromPlayer
+        ? `taking resources from the opponent (${RV_RESOURCE_REASON[p.reason].title})`
+        : `choosing resources (${RV_RESOURCE_REASON[p.reason].title})`;
+    case 'loseCard':
+      return p.payGold
+        ? `paying ${p.payGold} gold or giving up a unit (${LOSE_REASON[p.reason]})`
+        : `choosing a card to give up (${LOSE_REASON[p.reason]})`;
+    case 'feudSelect':
+      return "naming 3 of the opponent's buildings (Feud)";
+    case 'handPick':
+      return p.reason === 'traitor'
+        ? "looking at the opponent's hand (Traitor)"
+        : "looking at the opponent's hand (Fraternal Feuds)";
+    case 'sebastian':
+      return `deciding whether to play Sebastian against ${eventCardName(p.event)}`;
+    case 'startingHand':
+      return 'choosing 3 starting cards';
+    case 'arrangeRegions':
+      return 'arranging their regions';
+    case 'placeRegions':
+      return 'placing their new settlement’s 2 regions';
+  }
+}
+
+export function loseReasonText(p: Extract<RivalsPending, { kind: 'loseCard' }>): string {
+  const where = p.toDiscard ? 'goes to the discard pile' : 'goes under a draw stack with the same back';
+  switch (p.reason) {
+    case 'archer':
+      return `Your opponent's Archer hit: choose one of your units with strength points. It ${where}.`;
+    case 'pirateShip':
+      return `Your opponent built a Pirate Ship: choose one of your trade ships to sink. It ${where}.`;
+    case 'feud':
+      return `Feud: your opponent holds the Strength Advantage and named these buildings. Choose one to give up — it ${where}.`;
+    case 'riots':
+      return p.payGold
+        ? `Riots: pay ${p.payGold} gold, or give up one of your units with strength or commerce points (it ${where}).`
+        : `Riots: you can't pay the gold — give up one of your units with strength or commerce points (it ${where}).`;
+  }
+}

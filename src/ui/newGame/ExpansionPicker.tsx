@@ -25,6 +25,14 @@ import {
   EXPLORERS_PIRATES_SCENARIO_ID,
   getEpScenario,
 } from '@/game/modules/explorersPirates/constants';
+import {
+  DEFAULT_RIVALS_SCENARIO_ID,
+  RIVALS_EXPANSION_ID,
+  RIVALS_MAX_PLAYERS,
+  RIVALS_MIN_PLAYERS,
+  RIVALS_SCENARIO_ORDER,
+  getRivalsScenario,
+} from '@/game/modules/rivals/catalogue';
 import './ExpansionPicker.css';
 import { RULE_SET_COLORS } from '@/ui/menu/ruleSets';
 import { InfoTip } from '@/ui/shared/InfoTip';
@@ -40,10 +48,13 @@ export interface ExpansionPickerValue {
   // Explorers & Pirates: its own map and turn; combines with nothing else
   // (no T&B variants either).
   explorersPirates: boolean;
+  // The Rivals for Catan (2-player card game).
+  rivals?: boolean;
   scenarioId: string;
   baseScenarioId: string;
   tradersScenarioId: string;
   explorersPiratesScenarioId?: string;
+  rivalsScenarioId?: string;
   // T&B variants, offered with a Traders & Barbarians scenario (the Friendly
   // Robber is one of the general rule options, see RuleOptions).
   tradersVariants: {
@@ -56,6 +67,7 @@ export const SEAFARERS_SCENARIOS = SCENARIO_ORDER;
 export const BASE_SCENARIOS_LIST = BASE_SCENARIO_ORDER;
 export const TRADERS_SCENARIOS_LIST = TRADERS_SCENARIO_ORDER;
 export const EXPLORERS_PIRATES_SCENARIOS_LIST = EP_SCENARIO_ORDER;
+export const RIVALS_SCENARIOS_LIST = RIVALS_SCENARIO_ORDER;
 
 // Resolve the effective scenario for the given picker state. Returns the
 // Seafarers scenario when the expansion is on (no fallback to base — the two
@@ -63,6 +75,17 @@ export const EXPLORERS_PIRATES_SCENARIOS_LIST = EP_SCENARIO_ORDER;
 // loose because each scenario type carries its own metadata fields; callers
 // read what they need.
 export function activeScenario(v: ExpansionPickerValue) {
+  if (v.rivals) {
+    const s = getRivalsScenario(v.rivalsScenarioId);
+    return {
+      kind: 'rivals' as const,
+      name: s.name,
+      minPlayers: RIVALS_MIN_PLAYERS,
+      maxPlayers: RIVALS_MAX_PLAYERS,
+      defaultVpToWin: s.defaultVpToWin,
+      defaultVpToWin5_6: undefined as number | undefined,
+    };
+  }
   if (v.explorersPirates) {
     const s = getEpScenario(v.explorersPiratesScenarioId);
     return {
@@ -126,6 +149,7 @@ function expansionIds(v: ExpansionPickerValue): string[] {
   if (v.citiesKnights) out.push(CITIES_AND_KNIGHTS_EXPANSION_ID);
   if (v.traders) out.push(TRADERS_EXPANSION_ID);
   if (v.explorersPirates) out.push(EXPLORERS_PIRATES_EXPANSION_ID);
+  if (v.rivals) out.push(RIVALS_EXPANSION_ID);
   return out;
 }
 
@@ -143,10 +167,12 @@ export const DEFAULT_EXPANSIONS: ExpansionPickerValue = {
   citiesKnights: false,
   traders: false,
   explorersPirates: false,
+  rivals: false,
   scenarioId: DEFAULT_SCENARIO_ID,
   baseScenarioId: DEFAULT_BASE_SCENARIO_ID,
   tradersScenarioId: 'riversOfCatan',
   explorersPiratesScenarioId: EXPLORERS_PIRATES_SCENARIO_ID,
+  rivalsScenarioId: DEFAULT_RIVALS_SCENARIO_ID,
   tradersVariants: { strongestPorts: false, eventCards: false },
 };
 
@@ -168,7 +194,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
           falls through to the legacy 19/30/37-hex generator; the other entries
           are colonist.io-style Fun Maps. Hidden when Seafarers or T&B is on
           because those expansions supply their own board shapes. */}
-      {!value.seafarers && !value.traders && !value.explorersPirates && (
+      {!value.seafarers && !value.traders && !value.explorersPirates && !value.rivals && (
         <label className="expansion-picker-scenario">
           <span>Base map</span>
           <select
@@ -189,7 +215,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
       <label
         className="expansion-picker-row"
         title={
-          value.citiesKnights || value.traders || value.explorersPirates
+          value.citiesKnights || value.traders || value.explorersPirates || value.rivals
             ? "Disable the other expansion first — Seafarers can't yet be combined with another expansion."
             : undefined
         }
@@ -197,7 +223,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
         <input
           type="checkbox"
           checked={value.seafarers}
-          disabled={value.citiesKnights || value.traders || value.explorersPirates}
+          disabled={value.citiesKnights || value.traders || value.explorersPirates || !!value.rivals}
           onChange={(e) => onChange({ ...value, seafarers: e.target.checked })}
         />
         <span>Seafarers</span>
@@ -225,7 +251,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
       <label
         className="expansion-picker-row"
         title={
-          value.seafarers || value.traders || value.explorersPirates
+          value.seafarers || value.traders || value.explorersPirates || value.rivals
             ? "Disable the other expansion first — C&K can't yet be combined with another expansion."
             : undefined
         }
@@ -233,7 +259,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
         <input
           type="checkbox"
           checked={value.citiesKnights}
-          disabled={value.seafarers || value.traders || value.explorersPirates}
+          disabled={value.seafarers || value.traders || value.explorersPirates || !!value.rivals}
           onChange={(e) =>
             onChange({ ...value, citiesKnights: e.target.checked })
           }
@@ -245,7 +271,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
       <label
         className="expansion-picker-row"
         title={
-          value.seafarers || value.citiesKnights || value.explorersPirates
+          value.seafarers || value.citiesKnights || value.explorersPirates || value.rivals
             ? "Disable the other expansion first — Traders & Barbarians can't yet be combined."
             : undefined
         }
@@ -253,7 +279,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
         <input
           type="checkbox"
           checked={value.traders}
-          disabled={value.seafarers || value.citiesKnights || value.explorersPirates}
+          disabled={value.seafarers || value.citiesKnights || value.explorersPirates || !!value.rivals}
           onChange={(e) => onChange({ ...value, traders: e.target.checked })}
         />
         <span>Traders &amp; Barbarians</span>
@@ -287,7 +313,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
       <label
         className="expansion-picker-row"
         title={
-          value.seafarers || value.citiesKnights || value.traders
+          value.seafarers || value.citiesKnights || value.traders || value.rivals
             ? "Disable the other expansion first — Explorers & Pirates can't be combined."
             : 'Explorers & Pirates (3-6 players): explore unknown seas, capture pirate lairs, catch fish and trade spices'
         }
@@ -295,7 +321,7 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
         <input
           type="checkbox"
           checked={value.explorersPirates}
-          disabled={value.seafarers || value.citiesKnights || value.traders}
+          disabled={value.seafarers || value.citiesKnights || value.traders || !!value.rivals}
           onChange={(e) => onChange({ ...value, explorersPirates: e.target.checked })}
         />
         <span>Explorers &amp; Pirates</span>
@@ -311,6 +337,41 @@ export function ExpansionPicker({ value, onChange: rawOnChange }: Props) {
             }
           >
             {EXPLORERS_PIRATES_SCENARIOS_LIST.map((s, i) => (
+              <option key={s.id} value={s.id}>
+                {i + 1}. {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <label
+        className="expansion-picker-row"
+        title={
+          value.seafarers || value.citiesKnights || value.traders || value.explorersPirates
+            ? "Disable the other expansion first — The Rivals for Catan is a standalone 2-player card game."
+            : 'The Rivals for Catan (2 players): govern your principality with regions, buildings, heroes and trade ships'
+        }
+      >
+        <input
+          type="checkbox"
+          checked={!!value.rivals}
+          disabled={value.seafarers || value.citiesKnights || value.traders || value.explorersPirates}
+          onChange={(e) => onChange({ ...value, rivals: e.target.checked })}
+        />
+        <span>Rivals for Catan</span>
+        <SetMark color={RULE_SET_COLORS.rivals} />
+      </label>
+      {value.rivals && (
+        <label className="expansion-picker-scenario">
+          <span>Scenario</span>
+          <select
+            value={value.rivalsScenarioId ?? DEFAULT_RIVALS_SCENARIO_ID}
+            onChange={(e) =>
+              onChange({ ...value, rivalsScenarioId: e.target.value })
+            }
+          >
+            {RIVALS_SCENARIOS_LIST.map((s, i) => (
               <option key={s.id} value={s.id}>
                 {i + 1}. {s.label}
               </option>
