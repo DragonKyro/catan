@@ -136,7 +136,6 @@ export const ERA_OF_PROGRESS: RivalsSetData = {
   name: 'Era of Progress',
   fullName: 'The Era of Progress',
   book: 'base',
-  ready: true,
   cards: CARDS,
   drawCards: [
     { cardId: 'benjamin', count: 1 },
@@ -177,9 +176,4 @@ export const ERA_OF_PROGRESS: RivalsSetData = {
     },
   },
   duelEvents: ['plague'],
-  themeGame: {
-    description:
-      'Theme Game 3: constructive city development with the face-up Universities, Bath Houses, Pharmacies, Libraries, Building Crane, Town Hall, Parliament and Chief Cannoneers. 12 VP wins.',
-    vp: 12,
-  },
 };

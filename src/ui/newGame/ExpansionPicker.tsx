@@ -32,8 +32,8 @@ import {
   RIVALS_MIN_PLAYERS,
   RIVALS_SCENARIO_ORDER,
   getRivalsScenario,
-} from '@/game/modules/rivals/catalogue';
-import { readyRivalsThemeSets } from '@/game/modules/rivals/sets/registry';
+  readyRivalsThemeSets,
+} from '@/game/modules/rivals/meta';
 import {
   DEFAULT_STARFARERS_SCENARIO_ID,
   STARFARERS_EXPANSION_ID,

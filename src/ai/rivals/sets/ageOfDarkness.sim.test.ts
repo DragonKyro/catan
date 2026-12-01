@@ -1,3 +1,4 @@
+import { withOnlyReadySets } from '@/game/modules/rivals/testSupport';
 import { describe, expect, it } from 'vitest';
 import type { Action, GameState, PlayerId, RivalsCardRef, RivalsScenarioId, RivalsThemeSet } from '@/game/types';
 import { createGame } from '@/game/createGame';
@@ -7,7 +8,6 @@ import { calculateVictoryPoints } from '@/game/scoring/points';
 import { RIVALS_EXPANSION_ID, getRivalsScenario } from '@/game/modules/rivals/catalogue';
 import { opponentOf, type RivalsGame } from '@/game/modules/rivals/state';
 import { chooseAction } from '@/ai';
-import { RIVALS_SET_DATA, RIVALS_THEME_SET_IDS } from '@/game/modules/rivals/sets/registry';
 import { aiMayLook } from './index';
 
 // All-heuristic games of the three Age of Darkness Theme Games (The Era of
@@ -153,11 +153,7 @@ function cardIdAt(s: RivalsGame, a: Extract<Action, { type: 'rivalsUseCard' }>):
 
 // Exactly these Theme Sets ready (for a test); returns the undo.
 function onlyReadySets(ids: RivalsThemeSet[]): () => void {
-  const was = RIVALS_THEME_SET_IDS.map((id) => [id, RIVALS_SET_DATA[id].ready] as const);
-  for (const id of RIVALS_THEME_SET_IDS) (RIVALS_SET_DATA[id] as { ready: boolean }).ready = ids.includes(id);
-  return () => {
-    for (const [id, r] of was) (RIVALS_SET_DATA[id] as { ready: boolean }).ready = r;
-  };
+  return withOnlyReadySets(ids);
 }
 
 const SETS: RivalsScenarioId[] = ['eraOfIntrigue', 'eraOfMerchantPrinces', 'eraOfBarbarians'];

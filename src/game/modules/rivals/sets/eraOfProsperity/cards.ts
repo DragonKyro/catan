@@ -278,7 +278,6 @@ export const ERA_OF_PROSPERITY: RivalsSetData = {
   name: 'Era of Prosperity',
   fullName: 'The Era of Prosperity',
   book: 'ageOfEnlightenment',
-  ready: true,
   cards: CARDS,
   drawCards: [
     // Action cards (9)
@@ -334,11 +333,6 @@ export const ERA_OF_PROSPERITY: RivalsSetData = {
   },
   duelEvents: ['insurrection', 'taxation'],
   eventStack: { aboveYule: ['insurrection'] },
-  themeGame: {
-    description:
-      "Govern wisely in times of peace: Village Schools, a Hospital and the arts raise your people's contentment (stars), which pays for buildings and protects you from riots. 12 VP wins.",
-    vp: 12,
-  },
   // Each player starts with a Public Feeling card (0 stars) — the Theme Game and the Duel.
   setup: (r, ctx) => {
     const principalities = { ...r.principalities };

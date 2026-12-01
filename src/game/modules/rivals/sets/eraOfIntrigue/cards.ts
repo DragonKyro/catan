@@ -225,7 +225,6 @@ export const ERA_OF_INTRIGUE: RivalsSetData = {
   name: 'Era of Intrigue',
   fullName: 'The Era of Intrigue',
   book: 'ageOfDarkness',
-  ready: true,
   cards: CARDS,
   drawCards: [
     { cardId: 'bishop', count: 1 },
@@ -270,9 +269,4 @@ export const ERA_OF_INTRIGUE: RivalsSetData = {
     },
   },
   duelEvents: ['goodNeighbors', 'religiousDispute'],
-  themeGame: {
-    description:
-      'Religious Dispute on Catan! Churches and Temples limit the losses; a Church lures away opposing heroes and earns gold, a Temple opens your draw stacks, and with both you may build the Great Thingstead and end the dispute. 12 VP wins.',
-    vp: 12,
-  },
 };

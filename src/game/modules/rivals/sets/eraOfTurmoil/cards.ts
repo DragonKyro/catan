@@ -168,7 +168,6 @@ export const ERA_OF_TURMOIL: RivalsSetData = {
   name: 'Era of Turmoil',
   fullName: 'The Era of Turmoil',
   book: 'base',
-  ready: true,
   cards: CARDS,
   drawCards: [
     { cardId: 'archer', count: 1 },
@@ -209,9 +208,4 @@ export const ERA_OF_TURMOIL: RivalsSetData = {
     },
   },
   duelEvents: ['riots'],
-  themeGame: {
-    description:
-      'Theme Game 2: adds aggressive action cards (Archer, Arsonist, Traitor, Voyage of Plunder) enabled by the face-up Hedge Taverns, plus defensive heroes, Lookout Tower, Fire Brigade, Chapel and Large Festival Hall. 12 VP wins.',
-    vp: 12,
-  },
 };

@@ -288,7 +288,6 @@ export const BASIC_SET: RivalsSetData = {
   name: 'Basic Set',
   fullName: 'The Basic Set',
   book: 'base',
-  ready: true,
   cards: CARDS,
   drawCards: DRAW_CARDS,
   // (Yule is kept apart: every event stack has exactly one, 4th from the bottom.)

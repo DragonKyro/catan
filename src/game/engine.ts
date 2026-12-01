@@ -7,9 +7,8 @@ import { citiesAndKnightsModule } from './modules/citiesAndKnights';
 import { tradersModule } from './modules/traders';
 import { explorersPiratesModule } from './modules/explorersPirates';
 import { EXPLORERS_PIRATES_EXPANSION_ID } from './modules/explorersPirates/constants';
-import { rivalsModule } from './modules/rivals';
-import { RIVALS_EXPANSION_ID } from './modules/rivals/catalogue';
-import { starfarersModule } from './modules/starfarers';
+import { RIVALS_EXPANSION_ID } from './modules/rivals/meta';
+import { ruleSet } from './ruleSets';
 import { STARFARERS_EXPANSION_ID } from './modules/starfarers/constants';
 import { SEAFARERS_EXPANSION_ID } from './modules/seafarers/constants';
 import { CITIES_AND_KNIGHTS_EXPANSION_ID } from './modules/citiesAndKnights/constants';
@@ -40,11 +39,12 @@ export function getActiveModules(state: GameState): RuleModule[] {
     ...(state.settings.balancedDice ? [balancedDiceModule] : []),
     ...tradersVariantModules(state.settings),
   ];
+  // Loaded on demand (src/game/ruleSets.ts).
   if (state.settings.expansions.includes(STARFARERS_EXPANSION_ID)) {
-    out.push(starfarersModule);
+    out.push(ruleSet('starfarers').starfarersModule);
   }
   if (state.settings.expansions.includes(RIVALS_EXPANSION_ID)) {
-    out.push(rivalsModule);
+    out.push(ruleSet('rivals').rivalsModule);
   }
   if (state.settings.expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID)) {
     out.push(explorersPiratesModule);

@@ -1,7 +1,6 @@
 import type {
   RivalsEventDieFace,
   RivalsResource,
-  RivalsScenarioId,
   RivalsThemeSet,
 } from '../../types';
 import type { RivalsCardDef, RivalsDeckCardEntry, RivalsEventDef, RivalsPlacement, RivalsSetData } from './sets/types';
@@ -14,79 +13,19 @@ import { RIVALS_SETS, RIVALS_SET_DATA, mergeRivalsCards, type RivalsThemeSetId }
 
 export type { RivalsCardDef, RivalsCardKind, RivalsDeckCardEntry, RivalsEventDef, RivalsPlacement, RivalsPointKind } from './sets/types';
 
-export const RIVALS_EXPANSION_ID = 'rivals';
-export const DEFAULT_RIVALS_SCENARIO_ID: RivalsScenarioId = 'introductory';
-
-export const RIVALS_MIN_PLAYERS = 2;
-export const RIVALS_MAX_PLAYERS = 2;
-
-export interface RivalsScenario {
-  id: RivalsScenarioId;
-  name: string;
-  description: string;
-  defaultVpToWin: number;
-  // The Theme Sets of a Theme Game (the Duel's are chosen at the start:
-  // `rivals.themeSets`, read through `rivalsThemeSetsInPlay`).
-  themeSets: readonly RivalsThemeSet[];
-  duel?: boolean;
-  faceUpCardId?: string;
-  // Offered in the New Game screen (a Theme Game once its set is ready).
-  ready: boolean;
-}
-
-function themeScenario(set: RivalsSetData): RivalsScenario {
-  const faceUp = set.drawCards.find((e) => e.faceUp)?.cardId;
-  return {
-    id: set.id as RivalsScenarioId,
-    name: set.fullName,
-    description: set.themeGame?.description ?? set.fullName,
-    defaultVpToWin: set.themeGame?.vp ?? 12,
-    themeSets: [set.id],
-    ...(faceUp ? { faceUpCardId: faceUp } : {}),
-    get ready() {
-      return set.ready;
-    },
-  };
-}
-
-export const RIVALS_SCENARIO_LIST: readonly RivalsScenario[] = [
-  {
-    id: 'introductory',
-    name: 'The First Catanians (Introductory)',
-    description:
-      'The introductory game using the Basic Set (4 draw stacks of 9 cards): build roads, settlements and cities, place buildings, heroes and trade ships, and compete for the Strength and Trade Advantages. 7 VP wins.',
-    defaultVpToWin: 7,
-    themeSets: [],
-    ready: true,
-  },
-  ...RIVALS_SETS.filter((s) => s.id !== 'basic').map(themeScenario),
-  {
-    id: 'duelOfThePrinces',
-    name: 'The Duel of the Princes',
-    description:
-      'The combined game: each player chooses a Theme Set (the starting player first) and a third is drawn by lot — or all three at random. Their cards without a half moon join the Basic Set; the event stack holds the plain event cards of the Basic Set and the chosen sets, filled up at random to 12. First to 13 VP wins.',
-    defaultVpToWin: 13,
-    themeSets: [],
-    duel: true,
-    ready: true,
-  },
-];
-
-export const RIVALS_SCENARIOS: Record<RivalsScenarioId, RivalsScenario> = Object.fromEntries(
-  RIVALS_SCENARIO_LIST.map((s) => [s.id, s]),
-) as Record<RivalsScenarioId, RivalsScenario>;
-
-// The scenarios the New Game screen offers: the ready ones.
-export const RIVALS_SCENARIO_ORDER: { id: RivalsScenarioId; label: string }[] = RIVALS_SCENARIO_LIST.filter(
-  (s) => s.ready,
-).map((s) => ({ id: s.id, label: s.name }));
-
-export function getRivalsScenario(id?: string): RivalsScenario {
-  const key = (id ?? DEFAULT_RIVALS_SCENARIO_ID) as RivalsScenarioId;
-  const s = RIVALS_SCENARIOS[key];
-  if (!s) throw new Error(`Unknown Rivals for Catan scenario: ${id}`);
-  return s;
-}
+// The scenarios, ids and Theme Game facts live in meta.ts, which the menus
+// and createGame read without loading this catalogue.
+export {
+  DEFAULT_RIVALS_SCENARIO_ID,
+  RIVALS_EXPANSION_ID,
+  RIVALS_MAX_PLAYERS,
+  RIVALS_MIN_PLAYERS,
+  RIVALS_SCENARIOS,
+  RIVALS_SCENARIO_LIST,
+  RIVALS_SCENARIO_ORDER,
+  getRivalsScenario,
+  type RivalsScenario,
+} from './meta';
 
 // Event die faces (6 faces: 1 brigand, 1 trade, 1 celebration, 1 plentifulHarvest, 2 eventCard).
 export const RIVALS_EVENT_DIE_FACES: readonly RivalsEventDieFace[] = [

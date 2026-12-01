@@ -213,7 +213,6 @@ export const ERA_OF_EXPLORERS: RivalsSetData = {
   name: 'Era of Explorers',
   fullName: 'The Era of Explorers',
   book: 'ageOfEnlightenment',
-  ready: true,
   cards: CARDS,
   // ASSUMPTION: the pictures show a half moon on one Ambassador and one
   // Armory; like the Basic Set, every other card with 2 copies has one
@@ -262,11 +261,6 @@ export const ERA_OF_EXPLORERS: RivalsSetData = {
     },
   },
   duelEvents: ['mostSuccessfulExplorer', 'friendshipBetweenPeoples'],
-  themeGame: {
-    description:
-      'Explore the 9 sea cards beside your Explorer Harbor with up to 3 explorer ships: discover islands, pirates and shipwrecks, then go on missions to rotate them — the first to bring an island or pirate to level 3 earns its victory point. Sail points give your ships their range, cannon points beat pirates. 12 VP wins.',
-    vp: 12,
-  },
   // Each player's Explorer Harbor (beside their left settlement, in place of
   // the road there) and their sea cards shuffled face down: 3 × 3, or in the
   // Duel the 6 without a half moon in 2 columns (p. 12). 1 explorer ship

@@ -166,5 +166,6 @@ export const SF_DISCARD_LIMIT = 7;
 // Docks around an outpost (Rulebook p. 7).
 export const SF_OUTPOST_DOCKS = 5;
 
-// Starfarers Duel components (sector cards, missions, costs, modules): see duelData.ts.
-export * from './duelData';
+// The Starfarers Duel's components (sector cards, missions, costs, modules)
+// are in duelData.ts — not re-exported here, so the menus and createGame
+// (which read this file) don't load them.

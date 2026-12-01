@@ -1,3 +1,4 @@
+import { RIVALS_THEME_SET_READY } from './meta';
 // Test-only helpers for The Rivals for Catan: a real game, then edited
 // (resources, placed cards, hands), with the dice and the event die pinned by
 // choosing the RNG state. Not imported by production code.
@@ -18,7 +19,6 @@ import { createGame } from '../../createGame';
 import { applyAction } from '../../engine';
 import { rngInt, rollDie } from '../../rng';
 import { RIVALS_CARDS, RIVALS_EVENT_DEFS, RIVALS_EVENT_DIE_FACES, RIVALS_EXPANSION_ID, type RivalsCardDef, type RivalsEventDef } from './catalogue';
-import { RIVALS_SET_DATA } from './sets/registry';
 import type { RivalsGame } from './state';
 
 export type G = RivalsGame;
@@ -143,20 +143,22 @@ export function addFakeCards(defs: Record<string, RivalsCardDef>, events: Record
 
 // Mark Theme Sets ready (their cards may be empty) for a test; returns the undo.
 export function withReadySets(ids: RivalsThemeSet[]): () => void {
-  const was = ids.map((id) => [id, RIVALS_SET_DATA[id].ready] as const);
-  for (const id of ids) (RIVALS_SET_DATA[id] as { ready: boolean }).ready = true;
+  const ready = RIVALS_THEME_SET_READY as Record<RivalsThemeSet, boolean>;
+  const was = ids.map((id) => [id, ready[id]] as const);
+  for (const id of ids) ready[id] = true;
   return () => {
-    for (const [id, r] of was) (RIVALS_SET_DATA[id] as { ready: boolean }).ready = r;
+    for (const [id, r] of was) ready[id] = r!;
   };
 }
 
 // Exactly these Theme Sets ready (default: the base game's three), whichever
 // sets are finished — for tests of the Duel's set choice; returns the undo.
 export function withOnlyReadySets(ids: RivalsThemeSet[] = ['eraOfGold', 'eraOfTurmoil', 'eraOfProgress']): () => void {
-  const all = Object.keys(RIVALS_SET_DATA).filter((id) => id !== 'basic') as RivalsThemeSet[];
-  const was = all.map((id) => [id, RIVALS_SET_DATA[id].ready] as const);
-  for (const id of all) (RIVALS_SET_DATA[id] as { ready: boolean }).ready = ids.includes(id);
+  const ready = RIVALS_THEME_SET_READY as Record<RivalsThemeSet, boolean>;
+  const all = Object.keys(RIVALS_THEME_SET_READY) as RivalsThemeSet[];
+  const was = all.map((id) => [id, ready[id]] as const);
+  for (const id of all) ready[id] = ids.includes(id);
   return () => {
-    for (const [id, r] of was) (RIVALS_SET_DATA[id] as { ready: boolean }).ready = r;
+    for (const [id, r] of was) ready[id] = r!;
   };
 }

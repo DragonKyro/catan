@@ -213,7 +213,6 @@ export const ERA_OF_MERCHANT_PRINCES: RivalsSetData = {
   name: 'Era of Merchant Princes',
   fullName: 'The Era of Merchant Princes',
   book: 'ageOfDarkness',
-  ready: true,
   cards: CARDS,
   drawCards: [
     { cardId: 'gero', count: 1 },
@@ -265,9 +264,4 @@ export const ERA_OF_MERCHANT_PRINCES: RivalsSetData = {
     },
   },
   duelEvents: ['capriciousSea', 'fortunateTradeVoyage'],
-  themeGame: {
-    description:
-      "The Commercial Harbor and the Merchants' Residences fight for the Trade Advantage; Maritime Trade Monopolies, the master merchants Hergild and Gero and the Ship Builder make trade ships count. 12 VP wins.",
-    vp: 12,
-  },
 };

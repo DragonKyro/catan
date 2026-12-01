@@ -213,7 +213,6 @@ export const ERA_OF_BARBARIANS: RivalsSetData = {
   name: 'Era of Barbarians',
   fullName: 'The Era of Barbarians',
   book: 'ageOfDarkness',
-  ready: true,
   cards: CARDS,
   drawCards: [
     { cardId: 'allianceAgainstTheBarbarians', count: 1 },
@@ -268,9 +267,4 @@ export const ERA_OF_BARBARIANS: RivalsSetData = {
   // cards" (plural), so we follow the later book.
   duelEvents: ['barbarianAttack', 'barbarianAttack'],
   eventStack: { aboveYule: ['barbarianAttack'] },
-  themeGame: {
-    description:
-      'Barbarians land on Catan: muster units against their attacks with Castles, Border Fortresses, Arnd the Strategist and the Caravel. Lose and you are ransacked; win and you take resources or raise your Triumph Card. 13 VP wins.',
-    vp: 13,
-  },
 };

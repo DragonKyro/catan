@@ -23,8 +23,7 @@ import { chooseFishSwap } from './traders/fish';
 import { chooseCitiesAndKnightsAction, isCitiesAndKnights } from './citiesAndKnights';
 import { chooseTradersBarbariansAction } from './traders/tradersBarbarians';
 import { chooseExplorersPiratesAction } from './explorersPirates';
-import { chooseRivalsAction } from './rivals';
-import { chooseStarfarersAction } from './starfarers';
+import { ruleSetAi } from './ruleSetAi';
 import { withPersona, type HeuristicPersona, type PersonaId } from './persona';
 
 function randomDice(): [number, number] {
@@ -47,13 +46,14 @@ export function chooseAction(
 function chooseActionAs(state: GameState, playerId: PlayerId): Action | null {
   // Catan: Starfarers (3-6p + New Encounters) & Starfarers Duel (2p).
   if (state.starfarers || state.starfarersDuel) {
-    const sf = chooseStarfarersAction(state, playerId, randomDice);
+    // Loaded on demand (ruleSetAi.ts).
+    const sf = ruleSetAi('starfarers').chooseStarfarersAction(state, playerId, randomDice);
     if (sf !== undefined) return sf;
   }
 
   // The Rivals for Catan (2-player card game).
   if (state.rivals) {
-    const rv = chooseRivalsAction(state, playerId, randomDice);
+    const rv = ruleSetAi('rivals').chooseRivalsAction(state, playerId, randomDice);
     if (rv !== undefined) return rv;
   }
 

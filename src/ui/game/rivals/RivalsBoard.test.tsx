@@ -1,3 +1,4 @@
+import '@/test/ruleSetUi'; // the Rivals game-screen pieces (ruleSetUi.ts)
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, cleanup, within } from '@testing-library/react';

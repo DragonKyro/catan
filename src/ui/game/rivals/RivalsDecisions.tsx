@@ -1,3 +1,4 @@
+import { RIVALS_THEME_GAMES, type RivalsThemeSetId } from '@/game/modules/rivals/meta';
 import { useState } from 'react';
 import type { PlayerId, RivalsLocation, RivalsPending, RivalsResource, RivalsThemeSet } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
@@ -91,7 +92,7 @@ function DuelSetDecision({ game, head }: { game: RivalsGame; head: Extract<Rival
           <li key={id}>
             <button type="button" className={`rv-option${set === id ? ' is-on' : ''}`} aria-pressed={set === id} onClick={() => setSet(id)}>
               <strong>{RIVALS_SET_DATA[id].fullName}</strong>
-              <span className="rv-option-sub">{RIVALS_SET_DATA[id].themeGame?.description}</span>
+              <span className="rv-option-sub">{RIVALS_THEME_GAMES[id as RivalsThemeSetId].description}</span>
             </button>
           </li>
         ))}

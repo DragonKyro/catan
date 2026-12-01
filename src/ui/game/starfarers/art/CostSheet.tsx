@@ -4,7 +4,8 @@
 import { useEffect, useRef } from 'react';
 import type { Resource, SfdGood } from '@/game/types';
 import { useGameStore } from '@/store/gameStore';
-import { SF_COSTS, SFD_COSTS } from '@/game/modules/starfarers/constants';
+import { SF_COSTS } from '@/game/modules/starfarers/constants';
+import { SFD_COSTS } from '@/game/modules/starfarers/duelData';
 import { SfCost } from './BuildBar';
 import { SfResourceIcon, TechIcon } from './icons';
 import { duelKey } from './palette';

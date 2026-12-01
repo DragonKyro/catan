@@ -4,6 +4,7 @@ import { useGameStore } from '@/store/gameStore';
 import type { PlayerKind } from '@/game/createGame';
 import type { PlayerColor } from '@/game/types';
 import { supportsNeuralAi } from '@/ai/nn/support';
+import { loadRuleSetsFor } from '@/game/ruleSets';
 import type { CustomMap } from '@/game/customMap/types';
 import { parseCustomMap } from '@/game/customMap/parse';
 import { PLAYER_COLOR_HEX, PLAYER_COLOR_LABEL } from '@/ui/shared/playerColors';
@@ -67,6 +68,16 @@ export function NewGame({ onBack }: Props = {}) {
   const [ruleOverrides, setRuleOverrides] = useState<Partial<RuleOptionsValue>>({});
   const customMapInputRef = useRef<HTMLInputElement | null>(null);
   const newGame = useGameStore((s) => s.newGame);
+  // Rivals / Starfarers load their rules on demand (src/game/ruleSets.ts):
+  // fetched as soon as one is picked, awaited by Start.
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const pickedExpansions = expansionListFrom(expansions).join(',');
+  useEffect(() => {
+    void loadRuleSetsFor({ expansions: pickedExpansions.split(',') }).catch(() => {
+      // Start retries the download and reports a failure.
+    });
+  }, [pickedExpansions]);
 
   const scenario = activeScenario(expansions);
   // Seafarers, T&B and Explorers & Pirates bring their own boards.
@@ -125,7 +136,7 @@ export function NewGame({ onBack }: Props = {}) {
 
   const start = () => {
     const finalSeed = seed ? hashSeed(seed) : Math.floor(Math.random() * 0xffffffff);
-    newGame({
+    const opts: Parameters<typeof newGame>[0] = {
       playerNames: names.slice(0, numPlayers),
       playerTypes: types.slice(0, numPlayers),
       playerColors: colors.slice(0, numPlayers),
@@ -168,7 +179,24 @@ export function NewGame({ onBack }: Props = {}) {
         aiLevel: neuralAi ? 'hard' : undefined,
         customMap: customMap ?? undefined,
       },
-    });
+    };
+    setStarting(true);
+    setStartError(null);
+    const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    loadRuleSetsFor(opts.settings).then(
+      () => {
+        try {
+          newGame(opts);
+        } catch (e) {
+          setStarting(false);
+          setStartError(`Couldn't start this game: ${why(e)}`);
+        }
+      },
+      (e: unknown) => {
+        setStarting(false);
+        setStartError(`Couldn't load this game's rules (${why(e)}). Check the connection and try again.`);
+      },
+    );
   };
 
   const onLoadCustomMap = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -420,8 +448,13 @@ export function NewGame({ onBack }: Props = {}) {
           )}
         </div>
 
-        <Button variant="primary" size="lg" fullWidth onClick={start}>
-          Start game
+        {startError && (
+          <div className="newgame-custom-map-error" role="alert">
+            {startError}
+          </div>
+        )}
+        <Button variant="primary" size="lg" fullWidth onClick={start} disabled={starting}>
+          {starting ? 'Starting…' : 'Start game'}
         </Button>
       </div>
       <aside className="newgame-preview-pane">

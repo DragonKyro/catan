@@ -63,15 +63,13 @@ import {
   DEFAULT_RIVALS_SCENARIO_ID,
   RIVALS_EXPANSION_ID,
   getRivalsScenario,
-} from './modules/rivals/catalogue';
-import { initialRivalsState } from './modules/rivals/init';
-import { syncPlayerFromPrincipality } from './modules/rivals/state';
+} from './modules/rivals/meta';
 import {
   DEFAULT_STARFARERS_SCENARIO_ID,
   STARFARERS_EXPANSION_ID,
   getStarfarersScenario,
 } from './modules/starfarers/constants';
-import { initialStarfarersDuelState, initialStarfarersState } from './modules/starfarers/init';
+import { ruleSet } from './ruleSets';
 import { shuffle } from './rng';
 import { emptyBank, bankFull } from './resources';
 import { emptyCommodities, commoditiesFull } from './commodities';
@@ -787,7 +785,7 @@ export function createGame(opts: CreateGameOptions): GameState {
 
   let rivals: GameState['rivals'];
   if (hasRivals) {
-    [rivals, rng] = initialRivalsState(settings.rivalsScenarioId, playerOrder, rng, { duelRandomSets: settings.rivalsDuelRandomSets });
+    [rivals, rng] = ruleSet('rivals').initialRivalsState(settings.rivalsScenarioId, playerOrder, rng, { duelRandomSets: settings.rivalsDuelRandomSets });
     devCardDeck = [];
     robberActive = false;
   }
@@ -796,9 +794,9 @@ export function createGame(opts: CreateGameOptions): GameState {
   let starfarersDuel: GameState['starfarersDuel'];
   if (hasStarfarers) {
     if (settings.starfarersScenarioId === 'starfarersDuel') {
-      [starfarersDuel, rng] = initialStarfarersDuelState(playerOrder, rng);
+      [starfarersDuel, rng] = ruleSet('starfarers').initialStarfarersDuelState(playerOrder, rng);
     } else {
-      const [sfState, sfHands, nextRng] = initialStarfarersState(
+      const [sfState, sfHands, nextRng] = ruleSet('starfarers').initialStarfarersState(
         settings.starfarersScenarioId,
         playerOrder,
         rng,
@@ -941,7 +939,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   // Rivals: the Theme Games open with the set-up decisions (starting hands,
   // rearranging regions); the Introductory Game at the first roll.
   if (rivals) {
-    return syncPlayerFromPrincipality({ ...game, rivals, phase: rivals.pending.length > 0 ? 'rivalsSetup' : 'rollOrPlayKnight' });
+    return ruleSet('rivals').syncPlayerFromPrincipality({ ...game, rivals, phase: rivals.pending.length > 0 ? 'rivalsSetup' : 'rollOrPlayKnight' });
   }
   // Explorers & Pirates, Land Ho!: the starting pieces are printed on the
   // map, so the game opens at the first roll.

@@ -89,9 +89,11 @@
 //    already draws every placement class and makes it clickable (keys in
 //    rivalsRules.ts: siteKey / regionKey / regionExpansionKey / roadKey /
 //    nodeKey / metropolisKey / markerKey).
-// 7. READY. When the cards, rules, AI and UI exist, set `ready: true` in
-//    cards.ts: the Theme Game appears in the New Game screen and the set can
-//    be chosen in the Duel. A game can be created with the set's scenario id
+// 7. READY. When the cards, rules, AI and UI exist, set the set's
+//    `RIVALS_THEME_SET_READY` entry in ../meta.ts to true (its Theme Game's
+//    name, description and VP target are there too, `RIVALS_THEME_GAMES`, so
+//    the menus needn't load the catalogue): the Theme Game appears in the New
+//    Game screen and the set can be chosen in the Duel. A game can be created with the set's scenario id
 //    before that (testSupport's `game('<set>')`; `withReadySets` for Duels,
 //    `addFakeCards` for test-only cards).
 //
@@ -134,7 +136,8 @@ export const RIVALS_SETS: readonly RivalsSetData[] = [
   ERA_OF_PROSPERITY,
 ];
 
-export type RivalsThemeSetId = Exclude<RivalsThemeSet, 'basic'>;
+export type { RivalsThemeSetId } from '../meta';
+import type { RivalsThemeSetId } from '../meta';
 
 export const RIVALS_SET_DATA: Record<RivalsThemeSet, RivalsSetData> = Object.fromEntries(
   RIVALS_SETS.map((s) => [s.id, s]),
@@ -151,10 +154,9 @@ export const RIVALS_THEME_SET_IDS: readonly RivalsThemeSetId[] = RIVALS_SETS.fil
   (s) => s.id as RivalsThemeSetId,
 );
 
-// Theme Sets whose cards exist (read at call time: tests may flip a flag).
-export function readyRivalsThemeSets(): RivalsThemeSetId[] {
-  return RIVALS_THEME_SET_IDS.filter((id) => RIVALS_SET_DATA[id].ready);
-}
+// Theme Sets whose cards exist: `RIVALS_THEME_SET_READY` in meta.ts (read
+// at call time: tests may flip a flag).
+export { readyRivalsThemeSets } from '../meta';
 
 // Every card definition, merged (a duplicate id is a bug in a set file).
 export function mergeRivalsCards(sets: readonly RivalsSetData[]): Record<string, RivalsCardDef> {

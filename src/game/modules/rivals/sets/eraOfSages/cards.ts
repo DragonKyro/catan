@@ -246,7 +246,6 @@ export const ERA_OF_SAGES: RivalsSetData = {
   name: 'Era of Sages',
   fullName: 'The Era of Sages',
   book: 'ageOfEnlightenment',
-  ready: true,
   cards: CARDS,
   drawCards: [
     // Action cards (12)
@@ -310,9 +309,4 @@ export const ERA_OF_SAGES: RivalsSetData = {
     },
   },
   duelEvents: ['famine', 'councilOfTheSages'],
-  themeGame: {
-    description:
-      "Sages collect wisdom points (owls) when their region's number is rolled; owls pay for cards that influence events, open the draw stacks and soften your opponent's attacks. Beware of famines. 12 VP wins.",
-    vp: 12,
-  },
 };

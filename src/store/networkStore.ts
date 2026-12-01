@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { GameState, PlayerColor, PlayerId } from '@/game/types';
 import { createGame, type CreateGameOptions } from '@/game/createGame';
+import { loadRuleSetsFor, ruleSetsReady } from '@/game/ruleSets';
 import { DEFAULT_AI_LEVEL } from '@/ai/nn/levelInfo';
 import {
   type ChatMessage,
@@ -251,6 +252,22 @@ export const useNetworkStore = create<NetStore>((set, get) => {
   function onStart(rec: StartRecord): void {
     if (gameStarted) return; // written once; ignore repeats
     gameStarted = true;
+    // Rivals / Starfarers load their rules on demand (src/game/ruleSets.ts):
+    // fetch them first (log entries wait in ActionSync until `begin()`).
+    // Every other game starts at once, as it always has.
+    if (ruleSetsReady(rec.options.settings?.expansions)) {
+      enterGame(rec);
+      return;
+    }
+    const my = session;
+    loadRuleSetsFor(rec.options.settings).then(
+      () => my === session && enterGame(rec),
+      (e: unknown) =>
+        my === session && addSystem(`This device couldn't load the game's rules (${(e as Error).message}). Reload the page.`),
+    );
+  }
+
+  function enterGame(rec: StartRecord): void {
     seatToUuid = rec.seatUuids.slice();
     const me = get().myUuid;
     const wasInLobby = get().connection === 'lobby';
@@ -264,6 +281,10 @@ export const useNetworkStore = create<NetStore>((set, get) => {
       joinFailure: null,
     });
     addSystem(wasInLobby ? 'Game started' : isPlayer ? 'Rejoined the game' : 'Spectating');
+    buildStartingGame(rec);
+  }
+
+  function buildStartingGame(rec: StartRecord): void {
     // Every device builds the starting game from the same inputs.
     let game: GameState;
     try {
@@ -578,6 +599,8 @@ export const useNetworkStore = create<NetStore>((set, get) => {
       };
       let check: string;
       try {
+        await loadRuleSetsFor(options.settings);
+        if (my !== session) return;
         check = gameChecksum(createGame(options));
       } catch (e) {
         reopen((e as Error).message);

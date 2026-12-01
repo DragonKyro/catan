@@ -126,7 +126,6 @@ export const ERA_OF_GOLD: RivalsSetData = {
   name: 'Era of Gold',
   fullName: 'The Era of Gold',
   book: 'base',
-  ready: true,
   cards: CARDS,
   // 24 cards (2 of them the face-up expansion stack in the Theme Game).
   drawCards: [
@@ -167,9 +166,4 @@ export const ERA_OF_GOLD: RivalsSetData = {
     },
   },
   duelEvents: [],
-  themeGame: {
-    description:
-      'Theme Game 1: intensifies the struggle for the Trade Advantage and gold with the face-up Merchant Guilds, Gold Cache, Mint, Harbor, Salt Silo, Moneylender, Pirate Ships and attack actions. 12 VP wins.',
-    vp: 12,
-  },
 };

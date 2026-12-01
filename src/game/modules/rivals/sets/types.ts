@@ -203,8 +203,6 @@ export interface RivalsSetData {
   name: string;
   fullName: string;
   book: 'base' | 'ageOfDarkness' | 'ageOfEnlightenment';
-  // Its cards exist: its Theme Game is offered and it can join the Duel.
-  ready: boolean;
   // Card definitions this set introduces (ids are unique across sets; a
   // set's deck may list other sets' cards, e.g. a second Pirate Ship).
   cards: Record<string, RivalsCardDef>;
@@ -219,8 +217,6 @@ export interface RivalsSetData {
   // Event stack assembly: these cards (every copy) are shuffled into the
   // part above Yule (Barbarian Attack, Insurrection).
   eventStack?: { aboveYule?: readonly string[] };
-  // The set's Theme Game (not for the Basic Set).
-  themeGame?: { description: string; vp: number };
   // Extra set-up once the sets in play are known (sea area, Public
   // Feeling, …): edit the state, add pending decisions (they run after the
   // starting hands), draw from `ctx.rng` and return the new RNG state.
