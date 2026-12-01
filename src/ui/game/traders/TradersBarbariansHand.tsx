@@ -2,9 +2,9 @@ import { useGameStore } from '@/store/gameStore';
 import type { GameState, Player, PlayerId, TbDevCard } from '@/game/types';
 import { wagonLevelInfo } from '@/game/modules/traders/tradersBarbarians/state';
 import {
-  TB_DECK_COUNTS,
   TB_MAX_WAGON_LEVEL,
   TB_WAGON_UPGRADE_COSTS,
+  tbDeckCountsFor,
 } from '@/game/modules/traders/tradersBarbarians/constants';
 import { destinationOf } from '@/game/modules/traders/tradersBarbarians/state';
 import {
@@ -152,7 +152,8 @@ const TB_CARDS: Array<{ type: TbDevCard; icon: string; label: string; effect: st
 export function TbDevCardList({ game }: { game: GameState }) {
   const tb = game.tradersBarbarians;
   if (!tb) return null;
-  const total = Object.values(TB_DECK_COUNTS).reduce((a, b) => a + b, 0);
+  const counts = tbDeckCountsFor(game.players.length);
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const knightsPlayed = game.players.reduce((s, p) => s + p.devCards.playedKnights, 0);
   return (
     <>
@@ -164,14 +165,14 @@ export function TbDevCardList({ game }: { game: GameState }) {
       </div>
       <ul className="cost-cheatsheet-list">
         {TB_CARDS.map(({ type, icon, label, effect }) => {
-          const n = type === 'knight' ? Math.max(0, TB_DECK_COUNTS.knight - knightsPlayed) : TB_DECK_COUNTS[type];
+          const n = type === 'knight' ? Math.max(0, counts.knight - knightsPlayed) : counts[type];
           return (
             <li key={type} className="cost-cheatsheet-row dev-cheatsheet-row">
               <span className="cost-cheatsheet-build dev-cheatsheet-card">
                 <span aria-hidden>{icon}</span> {label}
               </span>
-              <span className="dev-cheatsheet-count" title={`${n} of ${TB_DECK_COUNTS[type]} not yet played (deck + hands)`}>
-                {n}/{TB_DECK_COUNTS[type]}
+              <span className="dev-cheatsheet-count" title={`${n} of ${counts[type]} not yet played (deck + hands)`}>
+                {n}/{counts[type]}
               </span>
               <span className="dev-cheatsheet-effect">{effect}</span>
             </li>

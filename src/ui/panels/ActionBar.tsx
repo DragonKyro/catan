@@ -45,6 +45,7 @@ import {
   epModeHint,
   epPhaseHint,
 } from '@/ui/game/explorersPirates/ExplorersPiratesActions';
+import { ruleSetUi } from '@/ui/game/ruleSetUi';
 import './ActionBar.css';
 
 export function ActionBar() {
@@ -98,6 +99,18 @@ export function ActionBar() {
   // AI is acting — render nothing.
   if (player.isAI && phase !== 'gameOver') {
     return null;
+  }
+
+  // The Rivals for Catan: its own turn (roll, Action phase, end of turn;
+  // decisions in the prompt over the board).
+  // Loaded with their rules when the game opens (GameView, ruleSetUi.ts).
+  if (game.rivals) {
+    const { RivalsActionBar } = ruleSetUi('rivals');
+    return wrap(<RivalsActionBar game={game} acting={acting} />);
+  }
+  if (game.starfarers || game.starfarersDuel) {
+    const { StarfarersActionBar } = ruleSetUi('starfarers');
+    return wrap(<StarfarersActionBar game={game} acting={acting} />);
   }
 
   const hasCK = game.settings.expansions.includes(CITIES_AND_KNIGHTS_EXPANSION_ID);

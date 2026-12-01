@@ -7,7 +7,7 @@ import { calculateVictoryPoints } from '@/game/scoring/points';
 import { pairedPlayer2Index, usesPairedRules } from '@/game/helpers';
 import { BoardSVG } from '@/ui/game/BoardSVG';
 import { Button } from '@/ui/shared/Button';
-import { RESOURCE_ICON, RESOURCE_LABEL } from '@/ui/shared/ResourceChip';
+import { ResourceGlyph, resourceLabel } from '@/ui/shared/ResourceChip';
 import { playerColorVar } from '@/ui/shared/playerColors';
 import { DEV_ICON, DEV_LABEL } from '@/ui/shared/DevCardChip';
 import { useReplayStore, downloadReplay } from '@/store/replayStore';
@@ -441,9 +441,9 @@ function PlayerCard({
           <span
             key={r}
             className={`rscreen-pcard-cell${player.resources[r] > 0 ? '' : ' is-zero'}`}
-            title={`${player.resources[r]} ${RESOURCE_LABEL[r]}`}
+            title={`${player.resources[r]} ${resourceLabel(r)}`}
           >
-            <span aria-hidden>{RESOURCE_ICON[r]}</span>
+            <span aria-hidden><ResourceGlyph resource={r} /></span>
             <span className="rscreen-pcard-count">{player.resources[r]}</span>
           </span>
         ))}

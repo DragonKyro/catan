@@ -1,0 +1,35 @@
+/* The Age of Enlightenment sets' pieces beside a principality: the owls on
+   the sages and the Manifesto (Era of Sages), Public Feeling's stars, the
+   ships on used cards and the Thieves (Era of Prosperity). */
+
+.rv-set-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px dashed var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+  font-size: 0.85rem;
+}
+
+.rv-set-extras .rv-field-label {
+  margin: 0;
+}
+
+.rv-sages .rv-site-note {
+  letter-spacing: 0.02em;
+}
+
+.rv-stars {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.rv-cost-extra {
+  margin-left: 0.25rem;
+  color: var(--accent-ink);
+  font-size: 0.8em;
+}

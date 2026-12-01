@@ -19,12 +19,15 @@ import { EXPLORERS_PIRATES_EXPANSION_ID } from './constants';
 import { epSetupShipEdges } from './setup';
 import type { EpGame } from './state';
 
-export function epGame(seed = 1, players = 3, extra: { ai?: boolean } = {}): EpGame {
+export function epGame(seed = 1, players = 3, extra: { ai?: boolean; scenarioId?: string } = {}): EpGame {
   return createGame({
-    playerNames: ['A', 'B', 'C', 'D'].slice(0, players),
+    playerNames: ['A', 'B', 'C', 'D', 'E', 'F'].slice(0, players),
     playerTypes: extra.ai ? Array(players).fill('ai') : undefined,
     seed,
-    settings: { expansions: [EXPLORERS_PIRATES_EXPANSION_ID] },
+    settings: {
+      expansions: [EXPLORERS_PIRATES_EXPANSION_ID],
+      ...(extra.scenarioId ? { explorersPiratesScenarioId: extra.scenarioId } : {}),
+    },
     randomizeTurnOrder: false,
   }) as EpGame;
 }

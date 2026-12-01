@@ -31,5 +31,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // The lazily loaded rule sets, registered up front (src/game/ruleSets.ts).
+    setupFiles: ['./src/test/registerRuleSets.ts'],
   },
 });

@@ -11,7 +11,7 @@ import { currentPlayerId, updatePlayer } from '../../helpers';
 import { startSevenResolution } from '../../actions/dice';
 import { addGold } from '../traders/coins/gold';
 import { EP_GOLD_FIELD_GOLD, EP_NOTHING_PRODUCED_GOLD } from './constants';
-import { isExplorersPirates, patchEp, pushEpEvents, type EpGame } from './state';
+import { epScenarioOf, isExplorersPirates, patchEp, pushEpEvents, type EpGame } from './state';
 
 // Production phase (Rulebook p. 8). As in CATAN, a hex produces for each
 // building on it (harbor settlements collect like settlements). A captured
@@ -106,12 +106,16 @@ export function withEpDiscard(inner: ActionHandler<DiscardAction>): ActionHandle
 }
 
 // After the discards (or straight away) the base 7 would move the robber;
-// here the roller activates their pirate ship.
+// here the roller activates their pirate ship (except in Land Ho!, which
+// has no robber or pirate).
 function sevenToPirate(state: GameState): GameState {
   if (!isExplorersPirates(state)) return state;
   if (state.phase === 'discard') return state;
   if (state.phase !== 'moveRobber' && state.phase !== 'chooseRobberOrPirate' && state.phase !== 'movePirate') {
     return state;
+  }
+  if (!epScenarioOf(state).hasPirate) {
+    return { ...state, phase: 'main', pendingRobberMove: undefined };
   }
   return openPirateActivation(
     { ...state, pendingRobberMove: undefined },

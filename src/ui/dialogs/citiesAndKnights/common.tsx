@@ -1,6 +1,6 @@
 import type { Commodity, CommodityBank, GameState, PlayerId, Resource, ResourceBank, TradeGood } from '@/game/types';
 import { COMMODITIES, RESOURCES } from '@/game/types';
-import { ResourceChip, RESOURCE_LABEL } from '@/ui/shared/ResourceChip';
+import { ResourceChip, resourceLabel } from '@/ui/shared/ResourceChip';
 import { CommodityChip, COMMODITY_LABEL } from '@/ui/shared/CommodityChip';
 import { playerColorVar } from '@/ui/shared/playerColors';
 import { calculateVictoryPoints } from '@/game/scoring/points';
@@ -9,7 +9,7 @@ import './ck.css';
 export function goodLabel(g: TradeGood): string {
   return (COMMODITIES as readonly string[]).includes(g)
     ? COMMODITY_LABEL[g as Commodity]
-    : RESOURCE_LABEL[g as Resource];
+    : resourceLabel(g as Resource);
 }
 
 export function GoodChip({ good, count, size }: { good: TradeGood; count?: number; size?: 'sm' | 'md' | 'lg' }) {

@@ -1,4 +1,5 @@
 import type { GameState, Action, PlayerId, MoveRobberAction, HexId } from './types';
+import { registerActiveModules } from './moduleLookup';
 import type { RuleModule } from './modules/types';
 import { baseModule } from './modules/base';
 import { seafarersModule } from './modules/seafarers';
@@ -6,6 +7,9 @@ import { citiesAndKnightsModule } from './modules/citiesAndKnights';
 import { tradersModule } from './modules/traders';
 import { explorersPiratesModule } from './modules/explorersPirates';
 import { EXPLORERS_PIRATES_EXPANSION_ID } from './modules/explorersPirates/constants';
+import { RIVALS_EXPANSION_ID } from './modules/rivals/meta';
+import { ruleSet } from './ruleSets';
+import { STARFARERS_EXPANSION_ID } from './modules/starfarers/constants';
 import { SEAFARERS_EXPANSION_ID } from './modules/seafarers/constants';
 import { CITIES_AND_KNIGHTS_EXPANSION_ID } from './modules/citiesAndKnights/constants';
 import { TRADERS_EXPANSION_ID } from './modules/traders/constants';
@@ -35,6 +39,13 @@ export function getActiveModules(state: GameState): RuleModule[] {
     ...(state.settings.balancedDice ? [balancedDiceModule] : []),
     ...tradersVariantModules(state.settings),
   ];
+  // Loaded on demand (src/game/ruleSets.ts).
+  if (state.settings.expansions.includes(STARFARERS_EXPANSION_ID)) {
+    out.push(ruleSet('starfarers').starfarersModule);
+  }
+  if (state.settings.expansions.includes(RIVALS_EXPANSION_ID)) {
+    out.push(ruleSet('rivals').rivalsModule);
+  }
   if (state.settings.expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID)) {
     out.push(explorersPiratesModule);
   }
@@ -51,13 +62,21 @@ export function getActiveModules(state: GameState): RuleModule[] {
   return out;
 }
 
+// Low-level helpers (getBankTradeRate) read the modules through moduleLookup.ts.
+registerActiveModules(getActiveModules);
+
 export function applyAction(state: GameState, action: Action): GameState {
   if (state.phase === 'gameOver') {
     throw new Error('Game is over');
   }
   // Module-level validators run before the dispatched handler. A non-null
   // return aborts the action with a thrown error — handlers never see the
-  // rejected action. Currently only T&B's Friendly Robber registers one.
+  // rejected action. T&B's Friendly Robber registers one for the robber;
+  // Explorers & Pirates one for any action (its Special Building Phase).
+  for (const mod of getActiveModules(state)) {
+    const err = mod.validators?.action?.(state, action);
+    if (err) throw new Error(err);
+  }
   if (action.type === 'moveRobber') {
     for (const mod of getActiveModules(state)) {
       const err = mod.validators?.moveRobber?.(

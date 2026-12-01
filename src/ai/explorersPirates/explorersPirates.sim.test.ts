@@ -110,4 +110,29 @@ describe('Explorers & Pirates, all-AI', () => {
       expect(sum('fishRolls')).toBeGreaterThan(0);
     }
   });
+
+  it('finishes every scenario (Land Ho!, Pirate Lairs, Fish for Catan, Spices for Catan) and 5-6p games', () => {
+    let specialBuilds = 0;
+    for (const [scenarioId, players, vp] of [
+      ['landHo', 3, 8],
+      ['landHo', 4, 8],
+      ['pirateLairs', 3, 12],
+      ['fishForCatan', 3, 15],
+      ['spicesForCatan', 3, 15],
+      ['pirateLairs', 5, 12],
+      ['fishForCatan', 5, 15],
+      ['spicesForCatan', 6, 15],
+      ['explorersPirates', 5, 17],
+      ['explorersPirates', 6, 17],
+    ] as const) {
+      const r = simulateEp(1, players, 12000, undefined, scenarioId);
+      const label = `${scenarioId} at ${players}p`;
+      expect(r.final.phase, label).toBe('gameOver');
+      expect(r.final.winner, label).toBeTruthy();
+      expect(r.vp[r.final.winner!], label).toBeGreaterThanOrEqual(vp);
+      if (players >= 5) specialBuilds += r.stats.specialBuilds;
+    }
+    // 5-6 players: the others do build between turns.
+    expect(specialBuilds).toBeGreaterThan(0);
+  }, 180000);
 });

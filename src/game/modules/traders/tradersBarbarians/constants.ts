@@ -12,7 +12,10 @@ export const TB_SCENARIO_DEFAULT_VP = 13;
 // "Each player takes 5 gold."
 export const TB_START_GOLD = 5;
 
-// The scenario's 25 development cards (the base deck stays in the box).
+// The scenario's 25 development cards at 3-4 players; 5-6 players shuffle
+// in 12 more (T&B 5-6 rulebook p. 10), 37 in all. ASSUMPTION: the 5-6
+// rulebook only shows the 12 cards' backs, not what they are; we use
+// 6 Knight, 3 Road Building and 3 Swift Journey (no extra VP cards).
 export const TB_DECK_COUNTS: Record<TbDevCard, number> = {
   knight: 16,
   roadBuilding: 3,
@@ -20,8 +23,21 @@ export const TB_DECK_COUNTS: Record<TbDevCard, number> = {
   victoryPoint: 3,
 };
 
-// What each location buys and the 12 tokens stacked next to it ("The
-// castle needs marble and glass. It provides tools and sand." etc.).
+export const TB_DECK_COUNTS_5_6: Record<TbDevCard, number> = {
+  knight: 22,
+  roadBuilding: 6,
+  swiftJourney: 6,
+  victoryPoint: 3,
+};
+
+export function tbDeckCountsFor(numPlayers: number): Record<TbDevCard, number> {
+  return numPlayers >= 5 ? TB_DECK_COUNTS_5_6 : TB_DECK_COUNTS;
+}
+
+// What each location buys and the tokens stacked next to it ("The castle
+// needs marble and glass. It provides tools and sand." etc.). 3-4 players
+// use 12 tokens per stack (36 total); 5-6 players add 6 per stack (3 of each
+// back = 18 per stack, 54 total), shared across all hexes of that type.
 export const TB_LOCATION_NEEDS: Record<CommodityLocationId, CommodityGood[]> = {
   quarry: ['tools'],
   castle: ['marble', 'glass'],
@@ -32,6 +48,16 @@ export const TB_LOCATION_STACK: Record<CommodityLocationId, Partial<Record<Commo
   castle: { tools: 6, sand: 6 },
   glassworks: { glass: 6, tools: 6 },
 };
+export const TB_LOCATION_STACK_5_6: Record<CommodityLocationId, Partial<Record<CommodityGood, number>>> = {
+  quarry: { sand: 9, marble: 9 },
+  castle: { tools: 9, sand: 9 },
+  glassworks: { glass: 9, tools: 9 },
+};
+export function tbLocationStackFor(
+  numPlayers: number,
+): Record<CommodityLocationId, Partial<Record<CommodityGood, number>>> {
+  return numPlayers >= 5 ? TB_LOCATION_STACK_5_6 : TB_LOCATION_STACK;
+}
 
 // Where each good is delivered.
 export const TB_GOOD_DESTINATION: Record<CommodityGood, CommodityLocationId> = {

@@ -27,3 +27,9 @@
 
 .rchip-dim { opacity: 0.45; }
 .rchip-count { font-variant-numeric: tabular-nums; }
+
+/* Catan: Starfarers: planet icons, tinted by the planet's colour. */
+.rchip-sf {
+  background: color-mix(in srgb, var(--sf-res, #888) 16%, var(--panel));
+  border-color: color-mix(in srgb, var(--sf-res, #888) 75%, #1d1a30);
+}

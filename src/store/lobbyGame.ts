@@ -31,10 +31,11 @@ import {
 } from '@/game/modules/citiesAndKnights/constants';
 import { TRADERS_EXPANSION_ID } from '@/game/modules/traders/constants';
 import {
-  EP_DEFAULT_VP,
-  EP_MAX_PLAYERS,
-  EP_MIN_PLAYERS,
+  EP_SCENARIO_ORDER,
+  EP_SCENARIOS,
   EXPLORERS_PIRATES_EXPANSION_ID,
+  EXPLORERS_PIRATES_SCENARIO_ID,
+  getEpScenario,
 } from '@/game/modules/explorersPirates/constants';
 import { supportsNeuralAi } from '@/ai/nn/support';
 import { TWO_PLAYER_VP_TO_WIN } from '@/game/createGame';
@@ -46,6 +47,7 @@ export const MAX_SEATS = 8;
 
 export const ONLINE_SEAFARERS_SCENARIOS = SCENARIO_ORDER;
 export const ONLINE_TRADERS_SCENARIOS = TRADERS_SCENARIO_ORDER;
+export const ONLINE_EXPLORERS_PIRATES_SCENARIOS = EP_SCENARIO_ORDER;
 /** Every base map; `lobbyBaseMaps` narrows it to what the chosen rules allow. */
 export const ONLINE_BASE_MAPS = BASE_SCENARIO_ORDER;
 
@@ -158,6 +160,11 @@ export function normalizeLobbyGame(game: LobbyGame): LobbyGame {
   if (!baseScenarioAllowed(getBaseScenario(next.baseScenarioId), lobbyExpansions(next))) {
     next.baseScenarioId = DEFAULT_BASE_SCENARIO_ID;
   }
+  // An E&P scenario this build doesn't know (a lobby from another build):
+  // back to the complete scenario.
+  if (next.explorersPiratesScenarioId !== undefined && !EP_SCENARIOS[next.explorersPiratesScenarioId]) {
+    delete next.explorersPiratesScenarioId;
+  }
   // The T&B variants go with the T&B scenarios; a rule option the rules
   // refuse is simply off (lobbyVariantOn), so it comes back with other rules.
   for (const id of LOBBY_TRADERS_VARIANTS) {
@@ -197,12 +204,17 @@ export function lobbyScenario(game: LobbyGame): LobbyScenarioInfo {
     maxPlayers: Math.min(MAX_SEATS, max),
   });
   switch (lobbyRules(game)) {
-    case 'explorersPirates':
+    case 'explorersPirates': {
+      const s = getEpScenario(game.explorersPiratesScenarioId);
       return {
-        name: 'Explorers & Pirates',
-        ...seats(EP_MIN_PLAYERS, EP_MAX_PLAYERS),
-        recommendedVp: () => EP_DEFAULT_VP,
+        name:
+          s.id === EXPLORERS_PIRATES_SCENARIO_ID
+            ? 'Explorers & Pirates'
+            : `Explorers & Pirates: ${s.name}`,
+        ...seats(s.minPlayers, s.maxPlayers),
+        recommendedVp: () => s.defaultVpToWin,
       };
+    }
     case 'traders': {
       const s = getTradersScenario(game.tradersScenarioId);
       const vp = s.defaultVpToWin ?? 10;
@@ -277,6 +289,9 @@ export function lobbySettings(lobby: LobbyState): Partial<GameSettings> {
     scenarioId: rules === 'seafarers' ? game.scenarioId : undefined,
     baseScenarioId,
     tradersScenarioId: rules === 'traders' ? game.tradersScenarioId : undefined,
+    ...(rules === 'explorersPirates' && game.explorersPiratesScenarioId
+      ? { explorersPiratesScenarioId: game.explorersPiratesScenarioId }
+      : {}),
     tradersVariants,
     ...(balancedDice ? { balancedDice: true } : {}),
     aiLevel: neural ? 'hard' : undefined,

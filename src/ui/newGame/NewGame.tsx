@@ -4,6 +4,7 @@ import { useGameStore } from '@/store/gameStore';
 import type { PlayerKind } from '@/game/createGame';
 import type { PlayerColor } from '@/game/types';
 import { supportsNeuralAi } from '@/ai/nn/support';
+import { loadRuleSetsFor } from '@/game/ruleSets';
 import type { CustomMap } from '@/game/customMap/types';
 import { parseCustomMap } from '@/game/customMap/parse';
 import { PLAYER_COLOR_HEX, PLAYER_COLOR_LABEL } from '@/ui/shared/playerColors';
@@ -67,10 +68,25 @@ export function NewGame({ onBack }: Props = {}) {
   const [ruleOverrides, setRuleOverrides] = useState<Partial<RuleOptionsValue>>({});
   const customMapInputRef = useRef<HTMLInputElement | null>(null);
   const newGame = useGameStore((s) => s.newGame);
+  // Rivals / Starfarers load their rules on demand (src/game/ruleSets.ts):
+  // fetched as soon as one is picked, awaited by Start.
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const pickedExpansions = expansionListFrom(expansions).join(',');
+  useEffect(() => {
+    void loadRuleSetsFor({ expansions: pickedExpansions.split(',') }).catch(() => {
+      // Start retries the download and reports a failure.
+    });
+  }, [pickedExpansions]);
 
   const scenario = activeScenario(expansions);
   // Seafarers, T&B and Explorers & Pirates bring their own boards.
-  const usesBaseMap = !expansions.seafarers && !expansions.traders && !expansions.explorersPirates;
+  const usesBaseMap =
+    !expansions.seafarers &&
+    !expansions.traders &&
+    !expansions.explorersPirates &&
+    !expansions.rivals &&
+    !expansions.starfarers;
   // Fun Maps and Cities & Knights bring their own seat limits.
   const isFunMap =
     scenario.kind === 'base' &&
@@ -89,6 +105,12 @@ export function NewGame({ onBack }: Props = {}) {
   const tbVariants = !customMap ? activeVariants(expansions) : undefined;
   const ruleBlocked: Partial<Record<keyof RuleOptionsValue, string>> = {
     ...(expansions.explorersPirates && !customMap ? { friendlyRobber: 'Explorers & Pirates has no robber' } : {}),
+    ...(expansions.rivals && !customMap
+      ? {
+          friendlyRobber: 'The Rivals for Catan has no robber',
+          balancedDice: 'The Rivals for Catan rolls its own production and event dice',
+        }
+      : {}),
     ...(tbVariants?.eventCards ? { balancedDice: 'The Catan Event Cards replace the dice' } : {}),
   };
   const friendlyRobber = ruleOptions.friendlyRobber && !ruleBlocked.friendlyRobber;
@@ -114,7 +136,7 @@ export function NewGame({ onBack }: Props = {}) {
 
   const start = () => {
     const finalSeed = seed ? hashSeed(seed) : Math.floor(Math.random() * 0xffffffff);
-    newGame({
+    const opts: Parameters<typeof newGame>[0] = {
       playerNames: names.slice(0, numPlayers),
       playerTypes: types.slice(0, numPlayers),
       playerColors: colors.slice(0, numPlayers),
@@ -134,6 +156,20 @@ export function NewGame({ onBack }: Props = {}) {
         baseScenarioId: !customMap && usesBaseMap ? expansions.baseScenarioId : undefined,
         tradersScenarioId:
           !customMap && expansions.traders ? expansions.tradersScenarioId : undefined,
+        explorersPiratesScenarioId:
+          !customMap && expansions.explorersPirates
+            ? expansions.explorersPiratesScenarioId
+            : undefined,
+        rivalsScenarioId:
+          !customMap && expansions.rivals
+            ? expansions.rivalsScenarioId
+            : undefined,
+        rivalsDuelRandomSets:
+          !customMap && expansions.rivals && expansions.rivalsDuelRandomSets ? true : undefined,
+        starfarersScenarioId:
+          !customMap && expansions.starfarers
+            ? expansions.starfarersScenarioId
+            : undefined,
         // The Friendly Robber (any game with a robber) and, with a T&B
         // scenario, its other variants; balanced dice with any game.
         tradersVariants,
@@ -143,7 +179,24 @@ export function NewGame({ onBack }: Props = {}) {
         aiLevel: neuralAi ? 'hard' : undefined,
         customMap: customMap ?? undefined,
       },
-    });
+    };
+    setStarting(true);
+    setStartError(null);
+    const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    loadRuleSetsFor(opts.settings).then(
+      () => {
+        try {
+          newGame(opts);
+        } catch (e) {
+          setStarting(false);
+          setStartError(`Couldn't start this game: ${why(e)}`);
+        }
+      },
+      (e: unknown) => {
+        setStarting(false);
+        setStartError(`Couldn't load this game's rules (${why(e)}). Check the connection and try again.`);
+      },
+    );
   };
 
   const onLoadCustomMap = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -189,7 +242,10 @@ export function NewGame({ onBack }: Props = {}) {
   const previewBaseScenarioId = usesBaseMap ? expansions.baseScenarioId : undefined;
   const previewCaption = customMap
     ? `${customMap.name} (${numPlayers}p)`
-    : scenario.kind === 'traders' || scenario.kind === 'explorersPirates'
+    : scenario.kind === 'traders' ||
+        scenario.kind === 'explorersPirates' ||
+        scenario.kind === 'rivals' ||
+        scenario.kind === 'starfarers'
       ? `${scenario.name} (${numPlayers}p)`
       : isFunMap
         ? `${scenario.name} (${numPlayers}p)`
@@ -392,8 +448,13 @@ export function NewGame({ onBack }: Props = {}) {
           )}
         </div>
 
-        <Button variant="primary" size="lg" fullWidth onClick={start}>
-          Start game
+        {startError && (
+          <div className="newgame-custom-map-error" role="alert">
+            {startError}
+          </div>
+        )}
+        <Button variant="primary" size="lg" fullWidth onClick={start} disabled={starting}>
+          {starting ? 'Starting…' : 'Start game'}
         </Button>
       </div>
       <aside className="newgame-preview-pane">
@@ -405,6 +466,15 @@ export function NewGame({ onBack }: Props = {}) {
           baseScenarioId={previewBaseScenarioId}
           tradersScenarioId={
             expansions.traders ? expansions.tradersScenarioId : undefined
+          }
+          explorersPiratesScenarioId={
+            expansions.explorersPirates ? expansions.explorersPiratesScenarioId : undefined
+          }
+          rivalsScenarioId={
+            expansions.rivals ? expansions.rivalsScenarioId : undefined
+          }
+          starfarersScenarioId={
+            expansions.starfarers ? expansions.starfarersScenarioId : undefined
           }
           customMap={customMap ?? undefined}
           caption={previewCaption}

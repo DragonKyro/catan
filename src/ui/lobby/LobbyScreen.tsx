@@ -17,6 +17,7 @@ import {
   type LobbyVariantId,
   ONLINE_SEAFARERS_SCENARIOS,
   ONLINE_TRADERS_SCENARIOS,
+  ONLINE_EXPLORERS_PIRATES_SCENARIOS,
   type LobbyRules,
   lobbyBaseMaps,
   lobbyUsesTrainedAi,
@@ -182,6 +183,21 @@ function GameSettings({ lobby, isHost }: { lobby: LobbyState; isHost: boolean })
             {ONLINE_TRADERS_SCENARIOS.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {rules === 'explorersPirates' && (
+        <label className="lobby-vp">
+          <span>Scenario</span>
+          <select
+            value={lobby.game.explorersPiratesScenarioId ?? 'explorersPirates'}
+            onChange={(e) => hostSetGame({ ...lobby.game, explorersPiratesScenarioId: e.target.value })}
+          >
+            {ONLINE_EXPLORERS_PIRATES_SCENARIOS.map((s, i) => (
+              <option key={s.id} value={s.id}>
+                {i + 1}. {s.label}
               </option>
             ))}
           </select>

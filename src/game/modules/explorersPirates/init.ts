@@ -1,6 +1,6 @@
 import type { EpMission, ExplorersPiratesState, PlayerId } from '../../types';
 import type { EpBoardSetup } from './board';
-import { EP_FISH_HAULS, EP_MISSIONS } from './constants';
+import { EP_MISSIONS, epFishHaulsFor } from './constants';
 
 export function initialExplorersPiratesState(
   setup: EpBoardSetup,
@@ -25,7 +25,7 @@ export function initialExplorersPiratesState(
     lairs: [],
     farms: [],
     shoals: [],
-    fishSupply: EP_FISH_HAULS,
+    fishSupply: epFishHaulsFor(playerIds.length),
     tracks: perMission(() => Object.fromEntries(playerIds.map((p) => [p, 0]))),
     arrivals: perMission(() => ({})),
     trackSeq: 0,

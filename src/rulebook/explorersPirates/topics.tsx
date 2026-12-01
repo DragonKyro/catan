@@ -71,9 +71,11 @@ export const EXPLORERS_PIRATES_TOPICS: Topic[] = [
           land, gold fields held by pirates, spice farms and fish shoals.
         </p>
         <p>
-          This build plays the Rulebook’s complete <strong>Explorers &amp; Pirates</strong> scenario with 3 or 4
-          players. First to <strong>{EP_DEFAULT_VP} VP</strong> during their own turn wins. There are no cities,
-          development cards, robber, Longest Road or Largest Army; each player starts with 2 gold.
+          This build plays all five scenarios of Explorers &amp; Pirates — <strong>Land Ho!</strong> (8 VP, 3-4
+          players), <strong>Pirate Lairs</strong> (12 VP), <strong>Fish for Catan</strong> (15 VP),{' '}
+          <strong>Spices for Catan</strong> (15 VP) and the complete <strong>Explorers &amp; Pirates</strong> scenario
+          ({EP_DEFAULT_VP} VP) — with 3 to 6 players (5-6 players use the 5-6 boards and the Special Building Phase). There are no
+          cities, development cards, robber, Longest Road or Largest Army; each player starts with 2 gold.
         </p>
         <ul>
           <li>
@@ -314,8 +316,52 @@ export const EXPLORERS_PIRATES_TOPICS: Topic[] = [
         </p>
         <TrackTable />
         <p>
-          Reach <strong>{EP_DEFAULT_VP} VP</strong> during your own turn to win — a lair resolved at the end of your
-          Movement phase still counts.
+          Reach the scenario’s VP target (<strong>8</strong> in Land Ho!, <strong>12</strong> in Pirate Lairs,{' '}
+          <strong>15</strong> in Fish for Catan and Spices for Catan, <strong>{EP_DEFAULT_VP}</strong> in Explorers
+          &amp; Pirates) during your own turn to win — a lair resolved at the end of your Movement phase still counts.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'ep-scenarios-5-6',
+    title: 'Scenarios and 5-6 players',
+    body: (
+      <>
+        <ul>
+          <li>
+            <strong>1. Land Ho!</strong> (8 VP, 3-4 players) — introductory scenario with 8 parrot and 8 goose hexes (6
+            land + 2 sea each). Every color&rsquo;s settlement, road, harbor settlement and ship with a settler are
+            printed on the map, and each player starts with the cards around their settlement, so the game opens at
+            the first roll. A 7 only makes players discard; no missions, crews or pirate ship.
+          </li>
+          <li>
+            <strong>2. Pirate Lairs</strong> (12 VP, 3-6 players) — adds crews, the pirate ship, gold fields and the
+            Pirate Lairs mission. Starting pieces use the Variable Setup (harbor settlement, settlement, then a road
+            and a ship with a settler), as in the later scenarios.
+          </li>
+          <li>
+            <strong>3. Fish for Catan</strong> (15 VP, 3-6 players) — adds the Council of Catan, fish shoals and the
+            Fish for Catan mission alongside Pirate Lairs.
+          </li>
+          <li>
+            <strong>4. Spices for Catan</strong> (15 VP, 3-6 players) — combines Fish for Catan and Spices for Catan
+            (spice farm advantages and spice deliveries; no pirate lairs).
+          </li>
+          <li>
+            <strong>5. Explorers &amp; Pirates</strong> ({EP_DEFAULT_VP} VP, 3-6 players) — the complete game with all
+            three missions.
+          </li>
+        </ul>
+        <p>
+          <strong>5-6 players:</strong> the starting island grows to 22 hexes with 22 number discs, each unexplored
+          region adds 3 land hexes, 3 number discs and (in lair scenarios) 1 gold field and lair token, and the fish
+          supply is 8 hauls. Land Ho! isn&rsquo;t played with 5-6 (the 5-6 rules suggest starting with Pirate
+          Lairs). Turns are as with 3-4 players, plus the <strong>Special Building Phase</strong>: after your turn
+          (Movement phase included), each other player in turn order, starting on your left, may build anything they
+          can pay for — no trades with players or the supply, no ship moves, nothing bought with gold. Players who
+          can&rsquo;t build anything are skipped. Then the player on your left begins their turn. You only win on your
+          own turn: points reached while special building count when your turn begins.
         </p>
       </>
     ),

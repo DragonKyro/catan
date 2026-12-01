@@ -6,12 +6,14 @@ import { nextRng, rngInt } from '../../rng';
 import { calculateVictoryPoints } from '../../scoring/points';
 import type { Action, EpCargo, GameState, Resource } from '../../types';
 import { RESOURCES } from '../../types';
-import { EP_PIECES, EP_SHIPS_PER_EDGE } from './constants';
+import { EP_PIECES, EP_SHIPS_PER_EDGE, epFishHaulsFor } from './constants';
 import { epSetupShipEdges } from './setup';
 import {
   buildableShipEdges,
   cargoUnits,
   crewsOnBoard,
+  epHasMission,
+  epScenarioOf,
   epSupply,
   foundableVertices,
   harborUpgradeSpots,
@@ -163,19 +165,21 @@ function candidates(s: EpGame, rng: number): [Action[], number] {
 function checkInvariants(s: EpGame, step: number): void {
   const ep = s.explorersPirates;
   const ctx = `step ${step}, phase ${s.phase}`;
-  // Resources are conserved between the bank and the hands (19 each).
+  // Resources are conserved between the bank and the hands (19 each; the
+  // 5-6 extension's 25 cards make it 24).
+  const is56 = s.players.length >= 5;
   for (const res of RESOURCES) {
     const total = s.bank[res] + s.players.reduce((n, p) => n + p.resources[res], 0);
-    expect(total, `${ctx}: ${res}`).toBe(19);
+    expect(total, `${ctx}: ${res}`).toBe(is56 ? 24 : 19);
   }
-  // Fish hauls: supply + shoals + carried / stored = 6.
+  // Fish hauls: supply + shoals + carried / stored = 6 (8 at 5-6).
   const carried = (c: EpCargo[]) => c.filter((x) => x === 'fish').length;
   const fish =
     ep.fishSupply +
     ep.shoals.filter((x) => x.haul).length +
     ep.ships.reduce((n, sh) => n + carried(sh.cargo), 0) +
     Object.values(ep.harbors).reduce((n, c) => n + carried(c), 0);
-  expect(fish, `${ctx}: fish hauls`).toBe(6);
+  expect(fish, `${ctx}: fish hauls`).toBe(epFishHaulsFor(s.players.length));
   const perEdge = new Map<string, number>();
   for (const sh of ep.ships) {
     expect(cargoUnits(sh.cargo), `${ctx}: cargo of ${sh.id}`).toBeLessThanOrEqual(2);
@@ -223,10 +227,21 @@ function checkInvariants(s: EpGame, step: number): void {
   for (const v of all) {
     for (const h of s.board.vertices[v]!.hexes) expect(ep.hidden[h], `${ctx}: building next to hidden ${h}`).toBeUndefined();
   }
+  // A mission the scenario leaves out never turns up.
+  if (!epHasMission(s, 'pirateLairs')) expect(ep.lairs, `${ctx}: no lairs`).toEqual([]);
+  if (!epHasMission(s, 'spice')) expect(ep.farms, `${ctx}: no spice farms`).toEqual([]);
+  if (!epHasMission(s, 'fish')) expect(ep.shoals, `${ctx}: no fish shoals`).toEqual([]);
+  if (!epScenarioOf(s).hasPirate) expect(ep.pirate, `${ctx}: no pirate`).toBeNull();
+  // The Special Building Phase: someone other than the turn's player builds
+  // in the Action phase.
+  if (ep.specialBuild) {
+    expect(s.phase, `${ctx}: special build phase`).toBe('main');
+    expect(s.currentPlayerIndex, `${ctx}: special builder`).not.toBe(s.turnHolderIndex);
+  }
 }
 
-function fuzz(seed: number, players: number, steps: number) {
-  let s: GameState = epGame(seed, players);
+function fuzz(seed: number, players: number, steps: number, scenarioId?: string) {
+  let s: GameState = epGame(seed, players, { scenarioId });
   let rng = seed * 7919 + 13;
   const seen = new Set<string>();
   let accepted = 0;
@@ -290,6 +305,25 @@ describe('Explorers & Pirates fuzzing', () => {
       expect(seen.has(t), `reached ${t}`).toBe(true);
     }
     expect(Object.keys(s.explorersPirates.hidden).length).toBeLessThan(32);
+    for (const p of s.players) expect(calculateVictoryPoints(s, p.id, true)).toBeGreaterThanOrEqual(2);
+  }, 60000);
+
+  it.each([
+    ['landHo', 1, 4],
+    ['pirateLairs', 2, 3],
+    ['fishForCatan', 3, 4],
+    ['spicesForCatan', 4, 3],
+    ['pirateLairs', 5, 5],
+    ['fishForCatan', 6, 6],
+    ['explorersPirates', 7, 5],
+    ['explorersPirates', 8, 6],
+  ])('%s, seed %i, %i players: random actions keep every invariant', (scenarioId, seed, players) => {
+    const { s, seen, accepted } = fuzz(seed, players, 2500, scenarioId);
+    expect(accepted).toBeGreaterThan(1000);
+    const reached = ['epMoveShip', 'epBuildShip', 'epBuildHarbor', 'endTurn'];
+    // Land Ho! prints the starting pieces and has no crews.
+    if (scenarioId !== 'landHo') reached.push('placeInitialShip', 'epBuildCrew');
+    for (const t of reached) expect(seen.has(t), `reached ${t}`).toBe(true);
     for (const p of s.players) expect(calculateVictoryPoints(s, p.id, true)).toBeGreaterThanOrEqual(2);
   }, 60000);
 });

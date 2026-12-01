@@ -35,9 +35,11 @@ export function getPlayer(state: GameState, playerId: PlayerId): Player {
 // → new paired turn (both markers shift one seat left).
 //
 // 3-4 player games don't use paired rules; turnHolderIndex always equals
-// currentPlayerIndex outside of micro-steps like discard.
+// currentPlayerIndex outside of micro-steps like discard. Rule sets whose
+// 5-6 rules keep the older Special Building Phase instead (Explorers &
+// Pirates) set `settings.specialBuildingPhase`.
 export function usesPairedRules(state: GameState): boolean {
-  return state.players.length >= 5;
+  return state.players.length >= 5 && !state.settings.specialBuildingPhase;
 }
 
 export function pairedPlayer2Index(state: GameState): number | undefined {
@@ -59,6 +61,14 @@ export function isPairedPlayer2(state: GameState): boolean {
 // that's the player at currentPlayerIndex; during discard it's the first
 // player in the required map (per turn order).
 export function getActingPlayerId(state: GameState): PlayerId {
+  // The Rivals for Catan: whoever owes the decision at the head of the queue
+  // (an opponent answering an attack, the Theme Games' set-up, …).
+  const rivalsPending = state.rivals?.pending?.[0];
+  if (rivalsPending) return rivalsPending.playerId;
+  // Catan: Starfarers: whoever owes the decision at the head of the queue
+  // (an encounter answer, a resource to give, a Glorious Donation, …).
+  const sfPending = state.phase === 'sfDecision' ? state.starfarers?.pending?.[0] : undefined;
+  if (sfPending) return sfPending.playerId;
   if (state.phase === 'discard' && state.discardState) {
     const required = state.discardState.required;
     for (const id of state.playerOrder) {

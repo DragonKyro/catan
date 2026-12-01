@@ -50,16 +50,26 @@ import { getTradersScenario } from './modules/traders/board/scenarios';
 import { recalcWealthTiles } from './modules/traders/scoring/wealthTiles';
 import { generateCustomMapBoard } from './customMap/generator';
 import {
-  EP_DEFAULT_VP,
-  EP_MAX_PLAYERS,
-  EP_MIN_PLAYERS,
   EP_START_GOLD,
   EP_SUPPLY_RATE,
   EXPLORERS_PIRATES_EXPANSION_ID,
   EXPLORERS_PIRATES_SCENARIO_ID,
+  getEpScenario,
 } from './modules/explorersPirates/constants';
 import { generateExplorersPiratesBoard, type EpBoardSetup } from './modules/explorersPirates/board';
 import { initialExplorersPiratesState } from './modules/explorersPirates/init';
+import { placeEpStartingPieces } from './modules/explorersPirates/setup';
+import {
+  DEFAULT_RIVALS_SCENARIO_ID,
+  RIVALS_EXPANSION_ID,
+  getRivalsScenario,
+} from './modules/rivals/meta';
+import {
+  DEFAULT_STARFARERS_SCENARIO_ID,
+  STARFARERS_EXPANSION_ID,
+  getStarfarersScenario,
+} from './modules/starfarers/constants';
+import { ruleSet } from './ruleSets';
 import { shuffle } from './rng';
 import { emptyBank, bankFull } from './resources';
 import { emptyCommodities, commoditiesFull } from './commodities';
@@ -218,14 +228,49 @@ export function createGame(opts: CreateGameOptions): GameState {
   const hasCitiesKnights = expansions.includes(CITIES_AND_KNIGHTS_EXPANSION_ID);
   const hasTraders = expansions.includes(TRADERS_EXPANSION_ID);
   const hasExplorers = expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID);
+  const hasRivals = expansions.includes(RIVALS_EXPANSION_ID);
+  const hasStarfarers = expansions.includes(STARFARERS_EXPANSION_ID);
 
-  // Explorers & Pirates plays its own board and turn (3-4 players; the 5-6
-  // extension isn't built yet). It doesn't combine with the other
-  // expansions or the T&B variants (no robber, ports or plain dice roll).
-  if (hasExplorers) {
-    if (numPlayers < EP_MIN_PLAYERS || numPlayers > EP_MAX_PLAYERS) {
+  if (hasStarfarers) {
+    const sfSc = getStarfarersScenario(opts.settings?.starfarersScenarioId);
+    if (numPlayers < sfSc.minPlayers || numPlayers > sfSc.maxPlayers) {
       throw new Error(
-        `Explorers & Pirates supports ${EP_MIN_PLAYERS}-${EP_MAX_PLAYERS} players (got ${numPlayers}).`,
+        `Starfarers scenario "${sfSc.name}" supports ${sfSc.minPlayers}-${sfSc.maxPlayers} players (got ${numPlayers}).`,
+      );
+    }
+    if (expansions.length > 1) {
+      throw new Error('Catan: Starfarers cannot be combined with other expansions.');
+    }
+  }
+
+  // The Rivals for Catan is a standalone 2-player card game.
+  if (hasRivals) {
+    if (numPlayers !== 2) {
+      throw new Error(`The Rivals for Catan is a 2-player card game (got ${numPlayers} players).`);
+    }
+    if (expansions.length > 1) {
+      throw new Error('The Rivals for Catan cannot be combined with other expansions.');
+    }
+    const v = opts.settings?.tradersVariants;
+    if (v && (v.friendlyRobber || v.strongestPorts || v.eventCards)) {
+      throw new Error('The Traders & Barbarians variants cannot be used with The Rivals for Catan.');
+    }
+    if (opts.settings?.customMap) {
+      throw new Error('The Rivals for Catan uses principalities, not a board map.');
+    }
+    if (opts.settings?.balancedDice) {
+      throw new Error('Balanced dice can’t be used with The Rivals for Catan: it rolls its own production and event dice.');
+    }
+  }
+
+  // Explorers & Pirates plays its own board and turn (3-6 players; Land Ho!
+  // is 3-4 players). It doesn't combine with the other expansions or the T&B
+  // variants (no robber, ports or plain dice roll).
+  if (hasExplorers) {
+    const epSc = getEpScenario(opts.settings?.explorersPiratesScenarioId);
+    if (numPlayers < epSc.minPlayers || numPlayers > epSc.maxPlayers) {
+      throw new Error(
+        `Explorers & Pirates (${epSc.name}) supports ${epSc.minPlayers}-${epSc.maxPlayers} players (got ${numPlayers}).`,
       );
     }
     if (expansions.length > 1) {
@@ -290,7 +335,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   // Base-game maps tied to (or ruled out by) an expansion: the C&K first-game
   // board needs C&K; Gold Rush / Volcano can't be played with it.
   const baseMap =
-    !customMap && !hasTraders && !hasExplorers && !expansions.includes(SEAFARERS_EXPANSION_ID)
+    !customMap && !hasTraders && !hasExplorers && !hasRivals && !hasStarfarers && !expansions.includes(SEAFARERS_EXPANSION_ID)
       ? getBaseScenario(baseScenarioId)
       : undefined;
   if (baseMap && !baseScenarioAllowed(baseMap, expansions)) {
@@ -305,7 +350,9 @@ export function createGame(opts: CreateGameOptions): GameState {
   }
   const scenarioVp = ((): number | undefined => {
     if (customMap) return customMap.defaultVpToWin;
-    if (hasExplorers) return EP_DEFAULT_VP;
+    if (hasStarfarers) return getStarfarersScenario(opts.settings?.starfarersScenarioId).defaultVpToWin;
+    if (hasRivals) return getRivalsScenario(opts.settings?.rivalsScenarioId).defaultVpToWin;
+    if (hasExplorers) return getEpScenario(opts.settings?.explorersPiratesScenarioId).defaultVpToWin;
     if (hasTraders) {
       const sc = getTradersScenario(tradersScenarioId ?? 'riversOfCatan');
       return sc.defaultVpToWin;
@@ -338,7 +385,8 @@ export function createGame(opts: CreateGameOptions): GameState {
   if (balancedDice && tradersVariants?.eventCards) {
     throw new Error("Balanced dice can't be combined with Catan Event Cards: the cards replace the dice.");
   }
-  const discardLimit = opts.settings?.discardLimit ?? (numPlayers === 2 ? TWO_PLAYER_DISCARD_LIMIT : undefined);
+  const discardLimit =
+    opts.settings?.discardLimit ?? (numPlayers === 2 && !hasRivals ? TWO_PLAYER_DISCARD_LIMIT : undefined);
   const settings: GameSettings = {
     numPlayers,
     victoryPointsToWin:
@@ -357,7 +405,25 @@ export function createGame(opts: CreateGameOptions): GameState {
     ...(discardLimit !== undefined ? { discardLimit } : {}),
     customMap,
     ...(hasExplorers
-      ? { explorersPiratesScenarioId: EXPLORERS_PIRATES_SCENARIO_ID, setupRounds: 3 as const }
+      ? {
+          explorersPiratesScenarioId:
+            getEpScenario(opts.settings?.explorersPiratesScenarioId).id ?? EXPLORERS_PIRATES_SCENARIO_ID,
+          setupRounds: 3 as const,
+          // E&P 5-6 rules: the Special Building Phase, not paired turns.
+          ...(numPlayers >= 5 ? { specialBuildingPhase: true } : {}),
+        }
+      : {}),
+    ...(hasRivals
+      ? {
+          rivalsScenarioId: getRivalsScenario(opts.settings?.rivalsScenarioId).id ?? DEFAULT_RIVALS_SCENARIO_ID,
+          ...(opts.settings?.rivalsDuelRandomSets ? { rivalsDuelRandomSets: true } : {}),
+        }
+      : {}),
+    ...(hasStarfarers
+      ? {
+          starfarersScenarioId:
+            getStarfarersScenario(opts.settings?.starfarersScenarioId).id ?? DEFAULT_STARFARERS_SCENARIO_ID,
+        }
       : {}),
   };
   // Cloth for Catan: three starting settlements.
@@ -401,7 +467,11 @@ export function createGame(opts: CreateGameOptions): GameState {
           : undefined;
     }
   } else if (hasExplorers) {
-    const result = generateExplorersPiratesBoard(rng);
+    const result = generateExplorersPiratesBoard(
+      rng,
+      numPlayers,
+      settings.explorersPiratesScenarioId,
+    );
     board = result.board;
     rng = result.rngState;
     explorersBoard = result.setup;
@@ -683,7 +753,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   }
 
   // Traders & Barbarians scenario: barbarians on edges, the commodity
-  // stacks, the scenario's 25-card deck (no base cards, robber or Longest
+  // stacks, the scenario's deck (25 cards, 37 at 5-6; no base cards, robber or Longest
   // Road), 5 gold each, coins in play. Wagons arrive with the setup cities.
   let tradersBarbarians: GameState['tradersBarbarians'];
   if (
@@ -713,16 +783,49 @@ export function createGame(opts: CreateGameOptions): GameState {
     : undefined;
   if (explorersPirates) robberActive = false;
 
-  return {
+  let rivals: GameState['rivals'];
+  if (hasRivals) {
+    [rivals, rng] = ruleSet('rivals').initialRivalsState(settings.rivalsScenarioId, playerOrder, rng, { duelRandomSets: settings.rivalsDuelRandomSets });
+    devCardDeck = [];
+    robberActive = false;
+  }
+
+  let starfarers: GameState['starfarers'];
+  let starfarersDuel: GameState['starfarersDuel'];
+  if (hasStarfarers) {
+    if (settings.starfarersScenarioId === 'starfarersDuel') {
+      [starfarersDuel, rng] = ruleSet('starfarers').initialStarfarersDuelState(playerOrder, rng);
+    } else {
+      const [sfState, sfHands, nextRng] = ruleSet('starfarers').initialStarfarersState(
+        settings.starfarersScenarioId,
+        playerOrder,
+        rng,
+        Object.fromEntries(players.map((p) => [p.id, p.color])),
+      );
+      starfarers = sfState;
+      rng = nextRng;
+      for (let i = 0; i < players.length; i++) {
+        const pid = players[i]!.id;
+        players[i] = { ...players[i]!, resources: sfHands[pid] ?? players[i]!.resources };
+      }
+    }
+    devCardDeck = [];
+    robberActive = false;
+  }
+
+  const game: GameState = {
     settings,
     rngState: rng,
     board,
     players,
     playerOrder,
     currentPlayerIndex: 0,
-    // Beginner boards start at the first roll; everything else places its
-    // starting pieces in the setup rounds.
-    ...(startingSetup
+    // Beginner boards, Rivals, and Starfarers start at the first roll; everything
+    // else places its starting pieces in the setup rounds.
+    // Starfarers at 5-6 players places its starting pieces in its own set-up rounds.
+    ...(starfarers?.setup
+      ? { phase: 'sfSetup' as const }
+      : startingSetup || rivals || starfarers || starfarersDuel
       ? { phase: 'rollOrPlayKnight' as const }
       : {
           phase: 'setupRound1' as const,
@@ -806,5 +909,39 @@ export function createGame(opts: CreateGameOptions): GameState {
           setupBlockedVertices: tradersBarbariansBoard?.setupBlocked,
         }
       : {}),
+    ...(rivals
+      ? {
+          rivals,
+          noLongestRoad: true,
+          noLargestArmy: true,
+        }
+      : {}),
+    ...(starfarers
+      ? {
+          starfarers,
+          supplyTradeRate: 3,
+          noLongestRoad: true,
+          noLargestArmy: true,
+        }
+      : {}),
+    ...(starfarersDuel
+      ? {
+          starfarersDuel,
+          // Starfarers Duel opens with each player secretly choosing their two
+          // starting modules (`starfarersDuel.choice`).
+          phase: 'sfdChoice' as const,
+          turnHolderIndex: 0,
+          noLongestRoad: true,
+          noLargestArmy: true,
+        }
+      : {}),
   };
+  // Rivals: the Theme Games open with the set-up decisions (starting hands,
+  // rearranging regions); the Introductory Game at the first roll.
+  if (rivals) {
+    return ruleSet('rivals').syncPlayerFromPrincipality({ ...game, rivals, phase: rivals.pending.length > 0 ? 'rivalsSetup' : 'rollOrPlayKnight' });
+  }
+  // Explorers & Pirates, Land Ho!: the starting pieces are printed on the
+  // map, so the game opens at the first roll.
+  return explorersPirates ? placeEpStartingPieces(game) : game;
 }

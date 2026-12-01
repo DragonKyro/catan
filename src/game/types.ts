@@ -880,6 +880,10 @@ export interface ExplorersPiratesState {
   pendingPirate?: { playerId: PlayerId; reason: 'seven' | 'chase'; returnTo: 'main' | 'epMovement' };
   // Fast Gold trades made this turn (once per Fast Gold farm with a crew).
   fastGoldUsed: number;
+  // 5-6 players: the Special Building Phase after a turn. The builder is the
+  // seat at `currentPlayerIndex` (phase 'main'); the turn's player stays at
+  // `turnHolderIndex`; `queue` = the players still to come, in turn order.
+  specialBuild?: { queue: PlayerId[] };
   lastEvents?: { seq: number; events: EpEvent[] };
 }
 
@@ -946,7 +950,28 @@ export type GamePhase =
   // Explorers & Pirates: the Movement phase after the Action phase, and
   // placing your pirate ship (after a 7 or a successful chase).
   | 'epMovement'
-  | 'epPlacePirate';
+  | 'epPlacePirate'
+  // The Rivals for Catan: the Theme Games' set-up (starting hands, region
+  // arrangement), a decision someone owes (`rivals.pending`), and the end of
+  // your turn (replenish your hand, exchange a card).
+  | 'rivalsSetup'
+  | 'rivalsDecision'
+  | 'rivalsEndOfTurn'
+  // Catan: Starfarers phases (Flight phase and Encounter card resolution) and
+  // Starfarers Duel phases (Sector Flight and Pirate encounter).
+  | 'sfFlight'
+  | 'sfEncounter'
+  // Catan: Starfarers 5-6 player set-up rounds and decisions someone owes
+  // (`starfarers.pending`: encounter answers and results, Travelers' cards).
+  | 'sfSetup'
+  | 'sfDecision'
+  | 'sfdFlight'
+  | 'sfdPirate'
+  // Starfarers Duel: a decision someone owes (`starfarersDuel.choice`: the
+  // starting modules, a production pick, a pirate's reward / damage, the
+  // Sensor module) and choosing the sector to explore.
+  | 'sfdChoice'
+  | 'sfdChooseSector';
 
 export interface SetupState {
   // 'ship': Explorers & Pirates' third setup round places a ship (with a
@@ -1025,9 +1050,21 @@ export interface GameSettings {
   // settlement in normal order; only the third collects resources).
   // Set by createGame from the scenario; undefined = 2.
   setupRounds?: 2 | 3;
-  // Explorers & Pirates: scenario id (only 'explorersPirates', the
-  // Rulebook's complete scenario, ships today).
+  // Explorers & Pirates: scenario id (`EpScenarioId`: the Mission Guide's
+  // four scenarios or the Rulebook's complete one; unset = the complete one).
   explorersPiratesScenarioId?: string;
+  // Rivals for Catan (2-player card game): scenario id (`RivalsScenarioId`).
+  rivalsScenarioId?: string;
+  // The Duel of the Princes: draw all three Theme Sets at random instead of
+  // each player choosing one.
+  rivalsDuelRandomSets?: boolean;
+  // Catan: Starfarers scenario id (`StarfarersScenarioId`).
+  starfarersScenarioId?: string;
+  // 5+ players without the paired-player rule: after each turn the other
+  // players may build in turn order (the Special Building Phase of the
+  // Explorers & Pirates 5-6 rules). Set by createGame; `usesPairedRules`
+  // reads it.
+  specialBuildingPhase?: boolean;
   // Balanced dice (any rule set): the rolls so far bias the next one
   // (modules/balancedDice). The engine draws the dice from the seeded RNG and
   // ignores the action's own.
@@ -1454,6 +1491,11 @@ export interface GameState {
   // Rate for trades with the supply when the player has no harbor
   // (undefined = 4). Explorers & Pirates trades 3:1.
   supplyTradeRate?: number;
+  // ----- The Rivals for Catan (2-player card game) -----
+  rivals?: RivalsState;
+  // ----- Catan: Starfarers (3-6p + New Encounters) & Starfarers Duel (2p) -----
+  starfarers?: StarfarersState;
+  starfarersDuel?: StarfarersDuelState;
 }
 
 // Seafarers island bonus. Every player earns an island's bonus once, on
@@ -2337,7 +2379,1181 @@ export type Action =
   | EpDeliverAction
   | EpChasePirateAction
   | EpFishRollAction
-  | EpPlacePirateAction;
+  | EpPlacePirateAction
+  | RivalsBuildCenterAction
+  | RivalsPlayCardAction
+  | RivalsRemoveCardAction
+  | RivalsTradeAction
+  | RivalsReplenishAction
+  | RivalsExchangeAction
+  | RivalsChooseAction
+  | RivalsMoveMarkerAction
+  | RivalsUseCardAction
+  | RivalsSetAction
+  | SfBuildAction
+  | SfMoveShipAction
+  | SfResolveEncounterAction
+  | SfMissionAction
+  | SfEstablishAction
+  | SfDecideAction
+  | SfSetupAction
+  | SfTravelersAction
+  | SfdFlightAction
+  | SfdPirateAction
+  | SfdChooseAction
+  | SfdBuildAction
+  | SfdTradeAction
+  | SfdModuleTradeAction;
+
+// ============================================================================
+// The Rivals for Catan (2-player card game)
+// ============================================================================
+
+export type RivalsResource = Resource | 'gold';
+export const RIVALS_RESOURCES: readonly RivalsResource[] = ['wood', 'brick', 'sheep', 'wheat', 'ore', 'gold'];
+
+export type RivalsScenarioId =
+  | 'introductory'
+  | 'eraOfGold'
+  | 'eraOfTurmoil'
+  | 'eraOfProgress'
+  // Age of Darkness / Age of Enlightenment Theme Games (scenario id = set id).
+  | 'eraOfIntrigue'
+  | 'eraOfMerchantPrinces'
+  | 'eraOfBarbarians'
+  | 'eraOfExplorers'
+  | 'eraOfSages'
+  | 'eraOfProsperity'
+  | 'duelOfThePrinces';
+
+// The Basic Set and the Theme Sets (the registry: modules/rivals/sets/registry.ts).
+export type RivalsThemeSet =
+  | 'basic'
+  | 'eraOfGold'
+  | 'eraOfTurmoil'
+  | 'eraOfProgress'
+  | 'eraOfIntrigue'
+  | 'eraOfMerchantPrinces'
+  | 'eraOfBarbarians'
+  | 'eraOfExplorers'
+  | 'eraOfSages'
+  | 'eraOfProsperity';
+
+export type RivalsEventDieFace =
+  | 'brigand'
+  | 'trade'
+  | 'celebration'
+  | 'plentifulHarvest'
+  | 'eventCard';
+
+export type RivalsSlotId = 'above' | 'below' | 'above2' | 'below2';
+
+export interface RivalsRegion {
+  id: string;
+  resource: RivalsResource;
+  die: number;
+  // 0..3 resources stored on this region card (its rotation).
+  stored: number;
+  // The region expansion above (top row) / below (bottom row) this region —
+  // at most 1 per region (e.g. the Gold Cache, its gold in `stored`). It
+  // moves with the region on Relocation.
+  expansion?: RivalsPlacedCard;
+}
+
+// A card together with the back it was drawn with: a card put under a draw
+// stack must go under a stack with the same back (Rulebook p. 16), and
+// several cards exist in more than one set (e.g. the Era of Gold's Goldsmith).
+export interface RivalsCardRef {
+  cardId: string;
+  set: RivalsThemeSet;
+  // Drawn or exchanged at the end of your turn: not usable until your next
+  // turn begins (only matters for Sebastian, played on the opponent's turn).
+  fresh?: boolean;
+}
+
+export interface RivalsPlacedCard {
+  // Catalogue id (e.g. 'abbey', 'marketplace', 'candamir', …).
+  cardId: string;
+  // Theme set back, so removed cards return to a matching draw stack.
+  set: RivalsThemeSet;
+  // Built from the face-up expansion stack: goes back there when removed.
+  fromFaceUp?: boolean;
+  // A card placed on top of another (Town Hall on a Parish Hall; the card's
+  // `onCard`) keeps that card underneath; `underneathSet` is its back
+  // (unset = the Basic Set).
+  underneath?: string;
+  underneathSet?: RivalsThemeSet;
+  // Rotation level of a card with levels (Residences, Triumph Card, …).
+  level?: number;
+  // Resources (or owls, stars…) stored on the card (Gold Cache: its gold).
+  stored?: number;
+  // Foreign card: the player who built it into this principality (its owner).
+  owner?: PlayerId;
+  // Anything else a Theme Set keeps on one card (JSON values only).
+  data?: Record<string, number | string | boolean>;
+}
+
+export interface RivalsSettlementNode {
+  id: string;
+  isCity: boolean;
+  slots: Partial<Record<RivalsSlotId, RivalsPlacedCard>>;
+  // A metropolis on this city (a center card: never removed or attacked;
+  // the city underneath keeps its sites and still counts as a city).
+  metropolis?: RivalsPlacedCard;
+}
+
+// A marker card (abstract, beside a region; never blocks a region
+// expansion; immune to every effect but its own). `row` / `index` = the
+// region it lies beside, or none (beside the principality).
+export interface RivalsMarker {
+  card: RivalsPlacedCard;
+  row?: 'top' | 'bottom';
+  index?: number;
+}
+
+export interface RivalsPrincipality {
+  // Length N (starts at 2). Settlements/cities in left-to-right order.
+  settlements: RivalsSettlementNode[];
+  // Length N + 1 (starts at 3): region i sits above the road position left
+  // of settlement i, so settlement i borders top/bottom regions i and i + 1.
+  topRegions: RivalsRegion[];
+  bottomRegions: RivalsRegion[];
+  // Open road built to the left of settlements[0] or right of settlements[N-1].
+  roadLeft: boolean;
+  roadRight: boolean;
+  hand: RivalsCardRef[];
+  // Road complements by road position (0 = the left end, i = between
+  // settlements i - 1 and i, N = the right end; a road position touches
+  // top / bottom region i).
+  roadCards?: Record<number, RivalsPlacedCard>;
+  // Marker cards (Triumph Card, Public Feeling, …).
+  markers?: RivalsMarker[];
+  // A Theme Set's own per-player state (sea area, owls, stars…), keyed by set.
+  ext?: Partial<Record<RivalsThemeSet, unknown>>;
+}
+
+export interface RivalsDrawStack {
+  id: string;
+  // Every card in the stack has this back.
+  set: RivalsThemeSet;
+  // Top of the stack first.
+  cards: string[];
+}
+
+export interface RivalsSiteRef {
+  settlementIndex: number;
+  slot: RivalsSlotId;
+  // The principality it is in, when not the one the context implies
+  // (a foreign card).
+  in?: PlayerId;
+}
+
+// Where a card lies ("second tab" placement): a building site of a
+// settlement / city (a `RivalsSiteRef`, no `at`), a region expansion beside
+// region `index` of a row, a road complement on road position `index`, a
+// metropolis on settlement `settlementIndex`, or marker card `index`.
+export type RivalsLocation =
+  | RivalsSiteRef
+  | { at: 'region'; row: 'top' | 'bottom'; index: number; in?: PlayerId }
+  | { at: 'road'; index: number; in?: PlayerId }
+  | { at: 'metropolis'; settlementIndex: number; in?: PlayerId }
+  | { at: 'marker'; index: number; in?: PlayerId };
+
+export interface RivalsLogEvent {
+  kind:
+    | 'roll'
+    | 'buildCenter'
+    | 'playCard'
+    | 'removeCard'
+    | 'trade'
+    | 'replenish'
+    | 'exchange'
+    | 'eventCard'
+    | 'choice';
+  playerId: PlayerId;
+  text: string;
+}
+
+// Why a player is choosing resources (labels the prompt and the log line).
+export type RivalsResourceReason =
+  | 'trade' // Trade event: 1 of your choice from your opponent
+  | 'moneylender' // Trade event with a Moneylender: up to 2 from your opponent
+  | 'celebration'
+  | 'reiner' // Reiner the Herald's extra Celebration resource
+  | 'plentifulHarvest'
+  | 'tradeShipsRace'
+  | 'invention'
+  | 'travelingMerchant' // up to 2, paying 1 gold each
+  | 'pharmacy'
+  | 'irmgard'
+  | 'marketplace' // one of the resources the opponent's matching regions produce
+  | 'card'; // a Theme Set card / event says so: `cardId` names it
+
+// One decision a player owes before play goes on (Rivals `pending` queue).
+// The head of the queue is asked; `playerId` answers with `rivalsChoose`.
+export type RivalsPending =
+  // Pick resources: `resources` in the answer (length min..count). From the
+  // supply, or from `fromPlayer`'s stock; `allowed` limits the types;
+  // `goldEach` = pay 1 gold per resource taken.
+  | {
+      kind: 'resources';
+      playerId: PlayerId;
+      reason: RivalsResourceReason;
+      count: number;
+      min: number;
+      allowed?: RivalsResource[];
+      fromPlayer?: PlayerId;
+      goldEach?: boolean;
+      // reason 'card': the card or event card behind the choice.
+      cardId?: string;
+    }
+  // Give up one of your cards: `site` in the answer (one of `options`). With
+  // `payGold` (Riots) the answer may be `payGold: true` instead. The card
+  // goes under a matching draw stack, or to the discard pile (`toDiscard`).
+  | {
+      kind: 'loseCard';
+      playerId: PlayerId;
+      reason: 'archer' | 'pirateShip' | 'feud' | 'riots' | 'card';
+      // Building sites, or (with the expansions' card types) any location.
+      options: RivalsLocation[];
+      payGold?: number;
+      toDiscard?: boolean;
+      cardId?: string;
+    }
+  // Feud: the Strength Advantage holder names up to 3 of `victimId`'s
+  // buildings (`sites` in the answer); the victim then picks one to lose.
+  | { kind: 'feudSelect'; playerId: PlayerId; victimId: PlayerId }
+  // Look at `victimId`'s hand. Traitor: take 0 or 1 card (`handIndices`).
+  // Fraternal Feuds: put 2 of them under draw stacks with matching backs
+  // (`handIndices` + `stackIds`).
+  | { kind: 'handPick'; playerId: PlayerId; victimId: PlayerId; reason: 'traitor' | 'fraternalFeuds' }
+  // The Duel of the Princes: choose 1 of the `options` Theme Sets
+  // (`set` in the answer); the starting player first.
+  | { kind: 'duelSet'; playerId: PlayerId; options: RivalsThemeSet[] }
+  // A Theme Set's own decision, answered by the set's registered decision
+  // `handler` (modules/rivals/sets/*/rules.ts) with any `rivalsChoose`
+  // fields; `data` = JSON values the handler stored with it.
+  | { kind: 'set'; playerId: PlayerId; handler: string; cardId?: string; data?: unknown }
+  // Sebastian the Itinerant Preacher: play it (`use: true`) so the revealed
+  // event doesn't apply to you.
+  | { kind: 'sebastian'; playerId: PlayerId; event: 'riots' | 'feud' | 'fraternalFeuds' }
+  // Theme Games set-up: pick 3 cards (`cardIndices`) from one Basic Set
+  // draw stack (`stackId`), keeping the stack's order.
+  | { kind: 'startingHand'; playerId: PlayerId }
+  // Theme Games set-up: rearrange your 6 starting regions (`top` / `bottom`
+  // = region ids; omit both to keep them).
+  | { kind: 'arrangeRegions'; playerId: PlayerId }
+  // A new settlement's 2 regions, drawn face up: `use: true` swaps which one
+  // is above and which below (`regionIndex` = their column in both rows).
+  | { kind: 'placeRegions'; playerId: PlayerId; regionIndex: number };
+
+export interface RivalsState {
+  scenarioId: RivalsScenarioId;
+  principalities: Record<PlayerId, RivalsPrincipality>;
+  // Center card stacks.
+  roadsLeft: number;
+  settlementsLeft: number;
+  citiesLeft: number;
+  regionDeck: Array<{ resource: RivalsResource; die: number }>;
+  // Draw stacks (Basic + Theme sets).
+  drawStacks: RivalsDrawStack[];
+  // Face-up expansion stack (Merchant Guild / Hedge Tavern / University in single-Theme games).
+  faceUpStack: string[];
+  // Event card deck ('yule' sits 4th from the bottom).
+  eventDeck: string[];
+  lastEventCard?: string | null;
+  // Played action cards etc.; the last entry is the visible top card.
+  discardPile: RivalsCardRef[];
+  // Advantage tokens (+1 VP each). Taken with >= 3 points and strictly more
+  // than the opponent; kept on a tie (Rulebook p. 11).
+  strengthHolder: PlayerId | null;
+  tradeHolder: PlayerId | null;
+  // Decisions owed before play continues (head = the one being asked), and
+  // the phase play returns to once they're answered.
+  pending: RivalsPending[];
+  resumePhase?: 'main' | 'rollOrPlayKnight';
+  // Turn state.
+  productionDie: number | null;
+  eventDie: RivalsEventDieFace | null;
+  forcedProductionDie?: number;
+  forcedCelebration?: boolean;
+  mintsUsedThisTurn: number;
+  exchangedThisTurn: boolean;
+  // Fraternal Feuds during your own turn: you don't replenish at its end.
+  skipReplenishFor?: PlayerId | null;
+  lastEvents?: { seq: number; events: RivalsLogEvent[] };
+  // The Theme Sets in play (unset = the scenario's own; the Duel's chosen
+  // three once both players have chosen).
+  themeSets?: RivalsThemeSet[];
+  // The Duel's 12 event cards (Yule included): Yule reassembles these.
+  eventPool?: string[];
+  // "1x during your turn" uses, by key (cleared when the turn passes).
+  usedThisTurn?: Record<string, number>;
+  // A Theme Set's own shared state, keyed by set.
+  ext?: Partial<Record<RivalsThemeSet, unknown>>;
+}
+
+export interface RivalsBuildCenterAction extends ActionBase {
+  type: 'rivalsBuildCenter';
+  kind: 'road' | 'settlement' | 'city';
+  side?: 'left' | 'right';
+  settlementIndex?: number;
+  // Settlement: put the first of the 2 new regions at the bottom instead of the top.
+  swapRegions?: boolean;
+  // Settlement with a Scout from your hand: the 2 regions you take from the
+  // region stack (indices into `regionDeck`; the first goes on top).
+  scoutPicks?: [number, number];
+}
+
+export interface RivalsPlayCardAction extends ActionBase {
+  type: 'rivalsPlayCard';
+  cardId: string;
+  fromFaceUp?: boolean;
+  // Placement target for Settlement/City or City expansions.
+  settlementIndex?: number;
+  slot?: RivalsSlotId;
+  // Placement target for Region expansions (Gold Cache).
+  regionRow?: 'top' | 'bottom';
+  regionIndex?: number;
+  // Optional parameters for Action cards / on-build effects:
+  die?: number; // Brigitta (1..6)
+  // Resources received / demanded: Goldsmith, Merchant Caravan, Staple House,
+  // Fairgrounds, Brigands (its one type), Merchant, Trade Master, Voyage of
+  // Plunder; Tithe Barn ('wheat' or 'sheep').
+  resources?: RivalsResource[];
+  // Brigands / Gudrun: how many to demand.
+  count?: number;
+  // Merchant Caravan: the 2 you discard. Merchant: the 1 you give back.
+  // Drill Ground / Building Crane: [the resource you save].
+  giveResources?: RivalsResource[];
+  // Arsonist target / Relocation's 2 cards (building sites, or — with the
+  // expansions — 2 region expansions or 2 road complements).
+  targetSlot?: RivalsLocation;
+  secondSlot?: RivalsLocation;
+  swapRegions?: [{ row: 'top' | 'bottom'; index: number }, { row: 'top' | 'bottom'; index: number }]; // Relocation
+  // Library: take this card from a draw stack (optional).
+  libraryPick?: { stackId: string; index: number };
+  // Guido / Gustav: the discard pile card to take (index into `discardPile`).
+  discardIndex?: number;
+  // Doctor: the city whose Bath House you use (settlement index).
+  bathCity?: number;
+  // Where to build the card (any placement class; the legacy fields above —
+  // settlementIndex / slot, regionRow / regionIndex — still work). A foreign
+  // card's location is in the opponent's principality.
+  location?: RivalsLocation;
+  // A Theme Set card's own parameters (JSON values).
+  option?: number;
+  params?: Record<string, unknown>;
+}
+
+export interface RivalsRemoveCardAction extends ActionBase {
+  type: 'rivalsRemoveCard';
+  settlementIndex?: number;
+  slot?: RivalsSlotId;
+  // Any other card of yours: a region expansion, a road complement, or (with
+  // `in` = the opponent) one of your foreign cards.
+  location?: RivalsLocation;
+}
+
+// Move one of your marker cards beside another region (or none) — allowed
+// at any time; it changes nothing else.
+export interface RivalsMoveMarkerAction extends ActionBase {
+  type: 'rivalsMoveMarker';
+  index: number;
+  row?: 'top' | 'bottom';
+  regionIndex?: number;
+}
+
+// Use an ability of one of your placed cards ("1x during your turn: …",
+// rotating a card to its next level, …): the card at `location` (in your
+// principality, or `in` = the opponent for one of your foreign cards),
+// handled by the card's set (modules/rivals/sets/*/rules.ts `abilities`).
+export interface RivalsUseCardAction extends ActionBase {
+  type: 'rivalsUseCard';
+  location: RivalsLocation;
+  // Which ability, for a card with more than one.
+  ability?: string;
+  resources?: RivalsResource[];
+  giveResources?: RivalsResource[];
+  count?: number;
+  target?: RivalsLocation;
+  option?: number;
+  params?: Record<string, unknown>;
+}
+
+// A Theme Set's own move that isn't a card (the Era of Explorers' ships,
+// …), handled by that set's rules (`setActions[action]`).
+export interface RivalsSetAction extends ActionBase {
+  type: 'rivalsSetAction';
+  set: RivalsThemeSet;
+  action: string;
+  params?: Record<string, unknown>;
+}
+
+export interface RivalsTradeAction extends ActionBase {
+  type: 'rivalsTrade';
+  mode: 'bank3to1' | 'ship2to1' | 'largeShip2to1' | 'mint1to1';
+  give: RivalsResource;
+  receive: RivalsResource;
+  // For largeShip2to1: which neighboring region of the Large Trade Ship pays the 2 resources.
+  settlementIndex?: number;
+  slot?: RivalsSlotId;
+  regionSide?: 'left' | 'right';
+}
+
+// End of turn ('rivalsEndOfTurn'): draw the top card of `stackId`, or (over
+// the hand limit) put hand card `discardHandIndex` under `stackId`.
+export interface RivalsReplenishAction extends ActionBase {
+  type: 'rivalsReplenish';
+  stackId: string;
+  discardHandIndex?: number;
+}
+
+// End of turn, once your hand is at its limit: put hand card `putHandIndex`
+// under `putStackId`, then take the top card of `takeStackId` — or pay
+// `payResources` (2; 1 with a Parish Hall, 0 with a Town Hall) and take the
+// card at `pickIndex` of that stack.
+export interface RivalsExchangeAction extends ActionBase {
+  type: 'rivalsExchange';
+  putHandIndex: number;
+  putStackId: string;
+  takeStackId: string;
+  pickIndex?: number;
+  payResources?: RivalsResource[];
+}
+
+// Answer the head of `rivals.pending` (see `RivalsPending` for which fields
+// each kind reads).
+export interface RivalsChooseAction extends ActionBase {
+  type: 'rivalsChoose';
+  resources?: RivalsResource[];
+  site?: RivalsLocation;
+  sites?: RivalsLocation[];
+  // The Duel of the Princes: the Theme Set chosen.
+  set?: RivalsThemeSet;
+  // A Theme Set decision's own answer.
+  option?: number;
+  params?: Record<string, unknown>;
+  payGold?: boolean;
+  handIndices?: number[];
+  stackIds?: string[];
+  stackId?: string;
+  cardIndices?: number[];
+  use?: boolean;
+  top?: string[];
+  bottom?: string[];
+}
+
+// ============================================================================
+// Catan: Starfarers (3-6p + New Encounters) & Starfarers Duel (2p)
+// ============================================================================
+
+export type StarfarersScenarioId =
+  | 'starfarers'
+  | 'hogKahm'
+  | 'spaceAmoebas'
+  | 'lostPeople'
+  | 'starfarersDuel';
+
+export type SfAlienId =
+  | 'merchants'
+  | 'greenFolk'
+  | 'scientists'
+  | 'diplomats'
+  | 'travelers'
+  | 'lostPeople';
+
+export type SfShipKind = 'colony' | 'trade' | 'mission';
+
+export type SfObstacleKind = 'pirate' | 'ice' | 'artifact';
+
+/** A mothership upgrade (Rulebook p. 6): +1 speed / +1 combat strength / +1 freight capacity. */
+export type SfUpgradeKind = 'booster' | 'cannon' | 'freightPod';
+
+/**
+ * The icon on the back of a face-down number disc (and printed on the
+ * planet it goes on): a shape, plain or with inner detail ("Star" = the
+ * far sectors' style). Discs are dealt at random among the planets with the
+ * same icon (Rulebook p. 1).
+ */
+export type SfDiscIcon = 'triangle' | 'square' | 'circle' | 'triangleStar' | 'squareStar' | 'hexStar';
+
+/** What a face-down disc turns out to be when a planetary system is explored. */
+export type SfDisc =
+  | { kind: 'number'; numbers: number[] }
+  | { kind: SfObstacleKind; req: number };
+
+export interface SfPlanet {
+  id: string;
+  // Resource produced (carbon='wood', ore='ore', fuel='brick', food='wheat', goods='sheep').
+  resource: Resource;
+  // Number token (2..12; null while face down or covered by a special token).
+  number: number | null;
+  // Second number of a double disc (the Catanian Colonies' "3/12", "2/11", …).
+  number2?: number | null;
+  obstacle: { kind: SfObstacleKind; req: number } | null;
+  // New Encounters: Escape Pods (Scenario 1) or Artifacts (Scenario 3) sitting on this planet.
+  tokens: number;
+  // The board hex the planet sits on (`starfarers.hexes`), and the icon on
+  // its face-down disc (public: it's printed on the planet).
+  hexId?: string;
+  icon?: SfDiscIcon;
+}
+
+export interface SfColonySite {
+  id: string;
+  planetIndices: [number, number];
+  owner: PlayerId | null;
+  isSpaceport: boolean;
+  blockedByNeutral?: boolean;
+  // The intersection the colony site is (between the two planets).
+  nodeId?: string;
+}
+
+export interface SfPlanetarySystem {
+  id: string;
+  name: string;
+  isHome: boolean;
+  explored: boolean;
+  // An intersection next to the system (a ship there is adjacent to it). Use
+  // `sfNodesAdjacentToSystem` for all of them.
+  nodeId: string;
+  // 3 planets in the system.
+  planets: [SfPlanet, SfPlanet, SfPlanet];
+  // 3 colony sites (site i touches planets[i] and planets[(i+1)%3]).
+  sites: SfColonySite[];
+  // The three board hexes (same order as `planets`) and the system's centre
+  // (where the three planets meet; not an intersection).
+  hexIds?: string[];
+  center?: { x: number; y: number };
+  // New Encounters Scenario 1: location marker number (1..6), or Hog Kahm's base if active here.
+  locationNumber?: number;
+}
+
+export interface SfOutpost {
+  id: SfAlienId;
+  name: string;
+  // The docking point (centre of the outpost sector) a trade ship lands on.
+  nodeId: string;
+  // Up to 5 trade stations docked at this outpost, in dock order.
+  stations: PlayerId[];
+  friendshipHolder: PlayerId | null;
+  // The civilization's friendship cards still available (face up, public).
+  cardsLeft: string[];
+  // The three board hexes of the outpost sector.
+  hexIds?: string[];
+}
+
+export interface SfShip {
+  id: string;
+  owner: PlayerId;
+  kind: SfShipKind;
+  nodeId: string;
+  mpLeft: number;
+  // Scenario 1 (Corvette): escape pods carried (0..3). Scenario 3 (Research Vessel): artifacts carried (0..1).
+  cargo: number;
+  // Flight phase bookkeeping: where the ship began this flight, whether it
+  // moved / space-jumped / finished its move ("one by one", Rulebook p. 6).
+  startNodeId?: string;
+  moved?: boolean;
+  jumped?: boolean;
+  done?: boolean;
+  // A colony ship that ended its flight on a colony site without founding a
+  // colony: it must leave the site or found the colony on its next flight
+  // (Rulebook p. 8, "No Blockade"). The node it parked on.
+  parkedAt?: string;
+  // New Encounters: the ship made an encounter card's space jump before the
+  // movement started; that jump was its flight this turn.
+  neJumped?: boolean;
+}
+
+export interface SfMothership {
+  boosters: number; // 0..6 (cost: 2 fuel / brick)
+  cannons: number; // 0..6 (cost: 2 carbon / wood)
+  freightPods: number; // 0..5 (cost: 2 ore)
+  fameMedalPieces: number; // every 2 pieces = 1 VP
+  specialMedals: number; // permanent 1-VP tokens from defeating pirate bases / terraforming ice / 5-6p artifacts
+  friendshipCards: string[];
+  reinforcementPips: number; // Scenario 1: +2 / +4 combat pips
+  storedArtifacts: number; // Scenario 3: artifacts delivered to Scientists
+  researchTrackPos: number; // Scenario 3: 0..16 (`friendshipCards.length * storedArtifacts`)
+  // The special tokens won (pirate bases freed / ice planets terraformed /
+  // artifacts found): one entry per token, `specialMedals` is their count.
+  specialTokens?: Array<{ kind: SfObstacleKind; req: number }>;
+}
+
+/** A board intersection (or a docking point) of the Starfarers space map. */
+export interface SfSpaceNode {
+  id: string;
+  x: number;
+  y: number;
+  neighbors: string[];
+  // 'colonySite' = between two planets of a system; 'dock' = an outpost's
+  // docking point; 'space' = any other intersection.
+  kind?: 'space' | 'colonySite' | 'dock';
+  // The board hexes meeting at this intersection (ids into `hexes`).
+  hexIds?: string[];
+}
+
+/** A hex of the Starfarers board grid (flat-top, axial q / r). */
+export interface SfHex {
+  id: string;
+  q: number;
+  r: number;
+  x: number;
+  y: number;
+  // What lies on it: a planet of a system, part of an outpost sector, an
+  // empty sector, or open space.
+  sector?: { kind: 'system' | 'outpost' | 'empty'; id: string };
+}
+
+/** A decision someone owes before play goes on (phase 'sfDecision'). */
+export type SfPending =
+  // Answer an encounter card's question (`sfResolveEncounter`).
+  | { kind: 'encounter'; playerId: PlayerId; cardId: string }
+  // Encounter result: give the encountering player 1 resource of your choice.
+  | { kind: 'giveResource'; playerId: PlayerId; to: PlayerId }
+  // Encounter result: take `count` resources of your choice (`only` = that type) from the supply.
+  | { kind: 'takeResources'; playerId: PlayerId; count: number; only?: Resource }
+  // Encounter result: add / remove one mothership upgrade of your choice.
+  | { kind: 'addUpgrade'; playerId: PlayerId }
+  | { kind: 'removeUpgrade'; playerId: PlayerId }
+  // Travelers' Targeted Encounter: choose to skip (black ball) or to have (no black ball) the encounter.
+  | { kind: 'targetedEncounter'; playerId: PlayerId; black: boolean }
+  // Travelers' Glorious Donation: `from` asked you for 1 `resource`.
+  | { kind: 'donation'; playerId: PlayerId; from: PlayerId; resource: Resource }
+  // ----- New Encounters (newEncounters.ts) -----
+  // Build a ship of this kind for free on a free spaceport site of yours
+  // (`nodeId`); `optional`: `accept: false` declines. Owed but impossible → a ship token.
+  | { kind: 'neFreeShip'; playerId: PlayerId; shipKind: SfShipKind; optional: boolean }
+  // Make a space jump with your ship of this kind (`shipId`, `nodeId`), or `accept: false`.
+  | { kind: 'neJump'; playerId: PlayerId; shipKind: SfShipKind }
+  // Hog Kahm: place 1 escape pod next to one of your colonies (`siteId`).
+  | { kind: 'hogPodAtColony'; playerId: PlayerId }
+  // Space Amoebas: move an amoeba (`amoeba`, `nodeId`) to an unoccupied
+  // intersection `min`-`max` intersections away, or `accept: false`.
+  | { kind: 'amoebaMove'; playerId: PlayerId; min: number; max: number }
+  // Space Amoebas: an amoeba (`amoeba`) moves to an intersection (`nodeId`) next
+  // to one of your colonies, spaceports or colony ships.
+  | { kind: 'amoebaToYou'; playerId: PlayerId }
+  // Space Amoebas: take the items of one of the face-up research cards
+  // (`cardId`); `keep`: the card stays face up (encounter), else it's used up.
+  | { kind: 'amoebaResearch'; playerId: PlayerId; keep: boolean }
+  // Space Amoebas, failing infrastructure: discard 1 resource card (`resource`)
+  // or, with no cards, remove an upgrade (`upgrade`).
+  | { kind: 'neInfrastructure'; playerId: PlayerId }
+  // Space Amoebas: return one of that civilization's friendship cards (`cardId`).
+  | { kind: 'neReturnFriendship'; playerId: PlayerId; alien: SfAlienId }
+  // Lost People: add any 1 upgrade (`upgrade`) or take 1 fame medal piece (`accept: false`).
+  | { kind: 'lpUpgradeOrFame'; playerId: PlayerId };
+
+/** New Encounters Scenario 1: a location card (its reward spaces, each "the pictured reward or a fame medal piece"). */
+export interface SfHogLocationCard {
+  id: string;
+  // The location number (1-6); null on the asteroid card.
+  number: number | null;
+  spaces: Array<{ reward: SfUpgradeKind; covered: boolean }>;
+}
+
+/** New Encounters Scenario 1: The Pirate Hog Kahm (hogKahm.ts). */
+export interface SfHogKahmState {
+  // The asteroid's hex, and one of its corners (an anchor for drawing).
+  asteroidHexId: string;
+  asteroidNodeId: string;
+  asteroidPods: number;
+  // Escape pods beside the board (18 in the box).
+  podSupply: number;
+  // Escape pods placed next to a colony (by colony site id; only its owner's corvette picks them up).
+  colonyPods: Record<string, number>;
+  // Location markers still on the board: number → hex id.
+  locationMarkers: Record<number, string>;
+  // The face-up location card (null once the last one is gone) and the face-down pile. `locationDeck` is HIDDEN.
+  locationCard: SfHogLocationCard | null;
+  locationDeck: number[];
+  // The hex Hog Kahm's base is on (null = beside the board).
+  baseHexId: string | null;
+  // Legacy (the base used to sit on a planetary system): always null.
+  baseSystemId: string | null;
+  // Combat die spaces on the base: 2 (3 players) or 3 (4 players).
+  baseFields: number;
+  // Combat dice on the base at this location: the cannons set when attacking.
+  attackers: Array<{ playerId: PlayerId; die: number }>;
+  // Reinforcement tokens beside the board, and under each player's combat die.
+  reinforcementSupply: { two: number; four: number };
+  reinforcements: Record<PlayerId, number[]>;
+  // No location card left: Hog Kahm is gone for good.
+  drivenOff: boolean;
+}
+
+export type SfAmoebaId = 'pink' | 'green';
+
+/** New Encounters Scenario 2: The Space Amoebas (amoebas.ts). */
+export interface SfAmoebasState {
+  // Where the amoebas are ('' once they've been fully researched and left).
+  pinkNodeId: string;
+  greenNodeId: string;
+  starts: Record<SfAmoebaId, string>;
+  // The direction the "1" on top of each figure points to (0 = right, then
+  // clockwise in 60° steps); the figures keep their facing when they move.
+  facing: Record<SfAmoebaId, number>;
+  // The amoeba zone: intersections with lattice Y <= zoneMaxY (above the boundary markers).
+  zoneMaxY: number;
+  // The 2 face-up research cards and the face-down deck (drawn from the end). `researchDeck` is HIDDEN.
+  researchFaceUp: string[];
+  researchDeck: string[];
+  researchCardsLeft: number;
+  removed: boolean;
+}
+
+/** New Encounters Scenario 3: The Lost People (lostPeople.ts). */
+export interface SfLostPeopleState {
+  outpostDiscovered: boolean;
+  firstTo16Claimed: boolean;
+  // Artifacts beside the board (25 in the box).
+  artifactSupply: number;
+  // Players who reached space 16 (they may no longer collect artifacts).
+  finished: PlayerId[];
+}
+
+/** The Flight phase in progress (Rulebook pp. 6-8; 5-6 rules p. 6). */
+export interface SfFlightState {
+  // 'targeted': Targeted Encounter choices; 'answers': encounter answers;
+  // 'results': resolving the answers one pilot at a time; 'moving': ships move.
+  stage: 'targeted' | 'answers' | 'results' | 'moving';
+  // Pilots flying this turn, in order (Pilot 1, then Pilot 2 at 5-6).
+  pilots: PlayerId[];
+  // Index into `pilots` of the one moving now.
+  index: number;
+  // The shaken base speed (applies to both pilots).
+  baseSpeed: number;
+  // A black ball was shaken.
+  black: boolean;
+  // Which pilots have an encounter this flight (black ball, or opted in with
+  // Targeted Encounter) — a pilot who had one can't Space Jump.
+  encounterFor: Record<PlayerId, boolean>;
+  // Pilots who skipped the black ball with Targeted Encounter.
+  skipped: Record<PlayerId, boolean>;
+  // The ship currently moving (one by one).
+  movingShipId: string | null;
+  // Space jumps the moving pilot made this flight.
+  jumps: number;
+  // Encounter answers in, waiting for the other pilot before the results.
+  answers: Array<{ playerId: PlayerId; cardId: string; choice: number; gift?: Partial<Record<Resource, number>> }>;
+  // New Encounters "Ignore boosters when determining speed": these pilots fly without boosters this flight.
+  ignoreBoosters?: PlayerId[];
+}
+
+/** 5-6 player set-up (5-6 rules p. 5): 4 rounds of placement / picks. */
+export interface SfSetupState {
+  round: 1 | 2 | 3 | 4;
+  // Seats in this round's order and whose go it is.
+  order: PlayerId[];
+  index: number;
+  // Round 4: the upgrades laid out (2 of each).
+  upgradePool: Record<SfUpgradeKind, number>;
+}
+
+export interface StarfarersState {
+  scenarioId: Exclude<StarfarersScenarioId, 'starfarersDuel'>;
+  // Space navigation graph: node id -> neighbor node ids. Nodes are the
+  // board's intersections (plus the outposts' docking points); a ship moves
+  // one neighbour per step.
+  spaceNodes: Record<string, SfSpaceNode>;
+  // The board's hex grid (planets, outposts, empty sectors, open space).
+  hexes?: Record<string, SfHex>;
+  systems: SfPlanetarySystem[];
+  outposts: SfOutpost[];
+  ships: SfShip[];
+  motherships: Record<PlayerId, SfMothership>;
+  // The face-down reserve number discs (drawn from the front). HIDDEN.
+  reserveNumbers: number[];
+  // The face-down discs of the unexplored planets, by planet id. HIDDEN —
+  // the UI and the AI must never read it.
+  hiddenDiscs?: Record<string, SfDisc>;
+  // The face-down reserve pile of resource cards (drawn from the end) and
+  // how many of each resource a new pile gets when it runs out. HIDDEN order.
+  reservePile?: Resource[];
+  reserveRefill?: number;
+  // The face-down encounter deck (drawn from the end; HIDDEN) and its discards.
+  encounterDeck?: string[];
+  encounterDiscard?: string[];
+  // Upgrades and fame medal pieces left in the upgrades tray.
+  upgradeTray?: Record<SfUpgradeKind, number>;
+  fameTray?: number;
+  // 5-6p Pilot 1 & Pilot 2 turn state.
+  pilot1Index: number;
+  pilot2Index: number | null;
+  activePilot: 1 | 2;
+  // Mothership shake result for the current Flight phase.
+  lastShake: { balls: [number, number]; baseSpeed: number; encounter: boolean } | null;
+  // The encounter card being answered (for the UI): its question and answers.
+  pendingEncounter: {
+    cardId: string;
+    title: string;
+    prompt: string;
+    options: string[];
+    playerId?: PlayerId;
+    // 'number': choose 0-3 (and pay that many cards as a gift); 'yesNo': 0 = yes, 1 = no;
+    // 'ok': a single result, the one option just goes on.
+    answer?: 'number' | 'yesNo' | 'ok';
+  } | null;
+  // The Flight phase in progress.
+  flight?: SfFlightState | null;
+  // Decisions owed (head first) and the phase to go back to afterwards.
+  pending?: SfPending[];
+  resumePhase?: GamePhase;
+  // 5-6 player set-up rounds.
+  setup?: SfSetupState | null;
+  // Once-per-turn Travelers cards used this turn (by player).
+  usedThisTurn?: Record<PlayerId, Array<'donation' | 'shipExchange'>>;
+  // Turns started so far (for "on your next turn").
+  turnCount?: number;
+  // New Encounters Scenario 1: The Pirate Hog Kahm.
+  hogKahm?: SfHogKahmState;
+  // New Encounters Scenario 2: The Space Amoebas.
+  amoebas?: SfAmoebasState;
+  // New Encounters Scenario 3: The Lost People.
+  lostPeople?: SfLostPeopleState;
+  // New Encounters: intersections no ship may move onto or over (the amoebas' centres).
+  blockedNodes?: string[];
+  // New Encounters: ship tokens owed, by player (each is exchanged for that
+  // kind of ship as soon as possible: `sfBuild` with `fromToken`).
+  shipTokens?: Record<PlayerId, SfShipKind[]>;
+  // A production roll waiting for decisions first (the amoebas move and
+  // deal damage before production).
+  deferredRoll?: number;
+  lastEvents?: { seq: number; events: Array<{ playerId: PlayerId; text: string }> };
+}
+
+export interface SfBuildAction extends ActionBase {
+  type: 'sfBuild';
+  item: 'spaceport' | 'colonyShip' | 'tradeShip' | 'missionShip' | 'booster' | 'cannon' | 'freightPod';
+  // For 'spaceport': colony site id to upgrade.
+  siteId?: string;
+  // For a ship: the unoccupied spaceport site (intersection next to one of
+  // your spaceports) to place it on. Default: the first free one.
+  nodeId?: string;
+  // New Encounters: take your mission ship off the board and use it to build
+  // this ship (New Encounters p. 2).
+  fromMissionShip?: boolean;
+  // New Encounters: exchange one of your ship tokens of this kind for the ship (free).
+  fromToken?: boolean;
+}
+
+export interface SfMoveShipAction extends ActionBase {
+  type: 'sfMoveShip';
+  shipId: string;
+  // A neighbouring intersection (one step = 1 of the ship's speed).
+  toNodeId: string;
+  // Optional landing action right after the step (same as `sfEstablish`):
+  establishColonySiteId?: string;
+  establishOutpostId?: SfAlienId;
+}
+
+/**
+ * Found a colony (colony ship on a free colony site) or a trade station
+ * (trade ship on an outpost's docking point, taking one of that
+ * civilization's friendship cards).
+ */
+export interface SfEstablishAction extends ActionBase {
+  type: 'sfEstablish';
+  shipId: string;
+  friendshipCardId?: string;
+}
+
+export interface SfResolveEncounterAction extends ActionBase {
+  type: 'sfResolveEncounter';
+  // 'number' cards: the number chosen (0-3); 'yesNo' cards: 0 = yes, 1 = no.
+  choiceIndex: number;
+  // The Merchant's gift: the cards paid to the supply (as many as the number).
+  gift?: Partial<Record<Resource, number>>;
+}
+
+/** Answer the decision at the head of `starfarers.pending`. */
+export interface SfDecideAction extends ActionBase {
+  type: 'sfDecide';
+  accept?: boolean;
+  resource?: Resource;
+  resources?: Partial<Record<Resource, number>>;
+  upgrade?: SfUpgradeKind;
+  // New Encounters decisions (see SfPending).
+  nodeId?: string;
+  shipId?: string;
+  siteId?: string;
+  cardId?: string;
+  amoeba?: SfAmoebaId;
+}
+
+/**
+ * 5-6 player set-up (5-6 rules p. 5): rounds 1-2 a colony on a Catanian
+ * colony site (`nodeId`); round 3 a spaceport on one of your colonies
+ * (`nodeId`) and a colony or trade ship on one of its spaceport sites
+ * (`shipNodeId`, `shipKind`); round 4 an upgrade.
+ */
+export interface SfSetupAction extends ActionBase {
+  type: 'sfSetup';
+  nodeId?: string;
+  shipNodeId?: string;
+  shipKind?: 'colony' | 'trade';
+  upgrade?: SfUpgradeKind;
+}
+
+/** The Travelers' friendship cards (5-6 rules p. 8). */
+export interface SfTravelersAction extends ActionBase {
+  type: 'sfTravelers';
+  card: 'spaceJump' | 'donation' | 'shipExchange';
+  shipId?: string;
+  toNodeId?: string;
+  target?: PlayerId;
+  resource?: Resource;
+}
+
+export interface SfMissionAction extends ActionBase {
+  type: 'sfMission';
+  kind: 'clearObstacle' | 'pickupPod' | 'deliverPods' | 'attackHogKahm' | 'scanAmoeba' | 'pickupArtifact' | 'deliverArtifact';
+  shipId: string;
+  // A planet (pick-ups; omitted planetIndex = the first one with tokens next to the ship).
+  systemId?: string;
+  planetIndex?: number;
+  // Hog Kahm pick-ups: 'asteroid', 'planet' (systemId) or 'colony' (siteId: one of
+  // your colonies with escape pods next to it). Omitted = the first source in reach.
+  from?: 'asteroid' | 'planet' | 'colony';
+  siteId?: string;
+  // Hog Kahm deliveries (one escape pod per action): the location card's
+  // reward space to cover (default: the first free one) and whether to take
+  // its pictured reward (default) or a fame medal piece (`reward: false`).
+  space?: number;
+  reward?: boolean;
+}
+
+// ----------------------------------------------------------------------------
+// Catan: Starfarers Duel (2-Player Starship Game)
+// ----------------------------------------------------------------------------
+
+export type SfdResource = 'ore' | 'fuel' | 'carbon' | 'food' | 'goods';
+export const SFD_RESOURCES: readonly SfdResource[] = ['ore', 'fuel', 'carbon', 'food', 'goods'];
+
+// Anything a trade moves: one of the five resources or tech (tech is not a
+// resource, p. 2; the lab holds up to 4).
+export type SfdGood = SfdResource | 'tech';
+
+// The six modules of a starship (pp. 2-3, 10-11; their faces are pictured on
+// pp. 3-4, the Overview sheet describes them). See `SFD_MODULES` in constants.ts.
+export type SfdModuleId = 'storage' | 'command' | 'production' | 'science' | 'trade' | 'sensor';
+// 0 = face down (cost side up, must be built), 1 = active level 1, 2 = level 2 on top (+1 VP).
+export type SfdModuleLevel = 0 | 1 | 2;
+// Each player's symbol (p. 2): on the back of the starting colony and on that player's level 1 modules.
+export type SfdPlayerSymbol = 'sun' | 'moon';
+// Sector cards are sorted by the symbol in their lower left corner (p. 3):
+// 'base' = no symbol (the four starting sectors), I-IV = the reserve deck.
+export type SfdStack = 'base' | 'I' | 'II' | 'III' | 'IV';
+export type SfdPirateDamage = 'booster' | 'cannon' | 'module';
+
+// A trade planet's or outpost's trade (p. 6): the good (an outpost may take
+// any resource), its price in astro per unit, the direction (⇔ buy or sell,
+// ⇒ one way only) and, at outposts, the number of uses (1x / 2x).
+export interface SfdTradeOffer {
+  good: SfdGood | 'anyResource';
+  price: number;
+  direction: 'both' | 'buy' | 'sell';
+  uses?: number; // per exploration / visit; absent = as many as you can store / have stored
+}
+
+export interface SfdSectorCard {
+  id: string;
+  kind: 'colonyPlanet' | 'tradePlanet' | 'outpost' | 'targetPlanet' | 'asteroid' | 'pirate';
+  name: string;
+  stack: SfdStack;
+  // Colony planet: the orange-die number it produces on and its resource.
+  die?: number;
+  resource?: SfdResource;
+  // Trade planet / outpost: its trade, and whether it shows the trade-station
+  // icon (a trade ship may establish a trade station there: +1 friendship icon).
+  trade?: SfdTradeOffer;
+  station?: boolean;
+  // Pirate: its cannons, the fame icons for beating it, and what it destroys
+  // when it wins (besides ending the flight).
+  pirateCannons?: number;
+  fameReward?: number;
+  damage?: SfdPirateDamage;
+}
+
+export interface SfdColony {
+  id: string;
+  name: string;
+  die: number;
+  resource: SfdResource;
+}
+
+export interface SfdStarship {
+  symbol: SfdPlayerSymbol;
+  dials: Record<SfdResource, number>; // cargo bays: 0..storage capacity
+  tech: number; // the lab: 0..4
+  astro: number;
+  hangar: { colonyShips: number; tradeShips: number }; // sum <= 2
+  boosters: Array<1 | 2>; // max 3
+  cannons: Array<1 | 2>; // max 3
+  modules: Record<SfdModuleId, SfdModuleLevel>;
+  colonies: SfdColony[]; // the starting colony first; 1 VP each
+  tradeStations: SfdSectorCard[]; // trade planets / outposts in your play area
+  pirates: SfdSectorCard[]; // defeated pirates (their fame icons stay visible)
+  missions: SfdMissionCard[]; // completed missions (their ongoing rewards)
+  friendshipIcons: number; // from trade stations and missions
+  fameIcons: number; // from pirates and missions
+  missionVp: number; // VP icons on completed missions
+}
+
+export interface SfdMissionCard {
+  id: string;
+  number: number; // the printed mission number (the game uses cards 1-15, p. 3)
+  planetName: 'Andromeda' | 'Kassiopeia' | 'Perseus' | 'Mestor';
+  cost: Partial<Record<SfdResource, number>> & { tech?: number; astro?: number };
+  // One-time rewards.
+  rewardAstro: number;
+  rewardResources?: Partial<Record<SfdResource, number>>;
+  rewardTech?: number;
+  // Ongoing rewards (icons that stay visible in your play area).
+  vpIcon: number;
+  friendshipIcon: number;
+  fameIcon: number;
+}
+
+// A card in the flight path (p. 5): `acted` = rotated (an action was taken
+// there), `fromReserve` = put in from the reserve deck in place of a card that
+// left the path (a colony, a trade station or a defeated pirate).
+export interface SfdPathCard {
+  card: SfdSectorCard;
+  acted: boolean;
+  fromReserve: boolean;
+}
+
+export interface SfdCombat {
+  pirateName: string;
+  pirateCannons: number;
+  cannons: number; // the player's base strength (cannon power)
+  roll: number; // the player's blue die
+  pirateRoll: number; // the pirate's blue die (rolled by the opponent)
+  won: boolean;
+}
+
+export interface SfdFlight {
+  sectorIndex: number;
+  speed: number; // flight speed = booster power + orange die (p. 5)
+  speedLeft: number; // cards the opponent may still reveal (speed - revealed)
+  revealed: number; // cards revealed from the sector stack so far
+  actionsLeft: number;
+  path: SfdPathCard[];
+  revealedCards: SfdSectorCard[]; // the path's cards, left to right
+  // The newest card of the flight path (null before the first card and while
+  // a pirate waits for your answer), and what you did on it: 'trade' = buying /
+  // selling there (more units are part of the same action), 'mission' = a
+  // mission (another one for that planet may follow, p. 8), 'done' = nothing
+  // more can be done there (moved on, colony / station established, a pirate,
+  // a card from the reserve deck).
+  currentCard: SfdSectorCard | null;
+  currentAction?: 'trade' | 'mission' | 'done';
+  tradeUses: number; // units traded on the current card (outposts allow 1x / 2x)
+  // A revealed pirate waiting for your answer. HIDDEN: your opponent keeps it
+  // secret until you pay or fight (p. 8) — UI and AI must not read it.
+  pendingPirate?: SfdSectorCard;
+  scanned: boolean; // the Sensor module was used this flight
+  // Missions turned over during this flight for the planet just served: they
+  // may not be completed in this Flight phase (p. 8).
+  blockedMissions: string[];
+}
+
+// A decision the Duel waits for; `playerId` is also `currentPlayerIndex`
+// while it's open (the opponent answers their own production choice).
+export type SfdChoice =
+  // Set-up (p. 2): secretly choose the two modules that start active.
+  | { kind: 'startingModules'; playerId: PlayerId }
+  // Production (p. 5): only one of your colonies produces — pick which (only
+  // asked when the eligible colonies give different resources with room).
+  | { kind: 'production'; playerId: PlayerId; options: SfdResource[]; queue: PlayerId[] }
+  // You beat a pirate (p. 9): one resource of your choice.
+  | { kind: 'pirateReward'; playerId: PlayerId }
+  // The pirate won and destroys a booster / cannon / module (p. 9): which one.
+  | { kind: 'pirateDamage'; playerId: PlayerId; part: SfdPirateDamage }
+  // The Sensor module: the top cards of the sector stack, seen only by you.
+  | { kind: 'sensor'; playerId: PlayerId; cards: SfdSectorCard[] };
+
+export interface StarfarersDuelState {
+  starships: Record<PlayerId, SfdStarship>;
+  // The four sector stacks, face down (index 0 = top). HIDDEN.
+  sectors: [SfdSectorCard[], SfdSectorCard[], SfdSectorCard[], SfdSectorCard[]];
+  // Stacks I (top) to IV (bottom), face down (index 0 = top). HIDDEN.
+  reserveDeck: SfdSectorCard[];
+  missionsFaceUp: SfdMissionCard[];
+  missionDeck: SfdMissionCard[]; // face down (index 0 = top). HIDDEN.
+  level2Available: Record<SfdModuleId, boolean>; // one of each level 2 module
+  friendOfThePeopleHolder: PlayerId | null; // most friendship icons (>= 3), set aside on a tie
+  heroOfThePeopleHolder: PlayerId | null; // most fame icons (>= 3), set aside on a tie
+  orangeDie: number | null;
+  flight?: SfdFlight;
+  choice?: SfdChoice;
+  // Set-up: the starting modules chosen so far. HIDDEN until both have chosen.
+  setupPicks?: Partial<Record<PlayerId, SfdModuleId[]>>;
+  // Trade and Build phase: trade stations visited this turn (max 2, p. 9),
+  // the one you're trading at now, and uses of the Trade module.
+  tradeStationsVisitedThisTurn: string[];
+  tradeVisit?: { stationId: string; uses: number };
+  tradeModuleUses: number;
+  // The latest fight with a pirate (kept after a lost fight ends the flight).
+  lastCombat?: SfdCombat;
+  lastEvents?: { seq: number; events: Array<{ playerId: PlayerId; text: string }> };
+}
+
+export interface SfdFlightAction extends ActionBase {
+  type: 'sfdFlight';
+  step:
+    | 'chooseSector'
+    | 'nextCard'
+    | 'colonize'
+    | 'establishStation'
+    | 'buyResource'
+    | 'sellResource'
+    | 'completeMission'
+    | 'scan'
+    | 'endFlight';
+  sectorIndex?: number; // chooseSector: 0-3
+  resource?: SfdGood; // buy / sell: the good (required at an outpost that takes any resource)
+  count?: number; // buy / sell: units (default 1)
+  missionId?: string; // completeMission: which mission (default: the first that fits)
+}
+
+export interface SfdPirateAction extends ActionBase {
+  type: 'sfdPirate';
+  decision: 'pay3Astro' | 'fight';
+}
+
+export interface SfdChooseAction extends ActionBase {
+  type: 'sfdChoose';
+  modules?: SfdModuleId[]; // startingModules: exactly two different modules
+  resource?: SfdResource; // production / pirateReward
+  level?: 1 | 2; // pirateDamage on boosters / cannons: hit a level 1 (removed) or a level 2 (becomes level 1)
+  moduleId?: SfdModuleId; // pirateDamage on modules: a level 2 is removed, a level 1 turned face down
+  top?: string[]; // sensor: ids put back on top (first = top card); the others go to the bottom
+}
+
+export interface SfdBuildAction extends ActionBase {
+  type: 'sfdBuild';
+  item: 'colonyShip' | 'tradeShip' | 'booster1' | 'booster2' | 'cannon1' | 'cannon2' | 'module1' | 'module2';
+  moduleId?: SfdModuleId;
+}
+
+export interface SfdTradeAction extends ActionBase {
+  type: 'sfdTrade';
+  stationId: string;
+  direction: 'buy' | 'sell';
+  resource: SfdGood;
+  count?: number; // default 1
+}
+
+// The Trade module: take a resource from your opponent's cargo for astro.
+export interface SfdModuleTradeAction extends ActionBase {
+  type: 'sfdModuleTrade';
+  resource: SfdResource;
+}
 
 export type ActionType = Action['type'];
 

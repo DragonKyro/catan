@@ -37,6 +37,8 @@ export interface EpSimStats {
   fishRolls: number;
   // Most trades one player proposed in a single turn.
   maxProposalsPerTurn: number;
+  // 5-6 players: builds made in another player's Special Building Phase.
+  specialBuilds: number;
 }
 
 export interface EpSimResult {
@@ -73,6 +75,7 @@ export function emptyStats(): EpSimStats {
     playerTrades: 0,
     fishRolls: 0,
     maxProposalsPerTurn: 0,
+    specialBuilds: 0,
   };
 }
 
@@ -83,8 +86,9 @@ export function simulateEp(
   players: number,
   maxSteps = 12000,
   onStep?: (before: GameState, action: Action) => void,
+  scenarioId?: string,
 ): EpSimResult {
-  let s: GameState = epGame(seed, players, { ai: true });
+  let s: GameState = epGame(seed, players, { ai: true, scenarioId });
   let dice = (seed * 7919 + 13) >>> 0;
   const stats = emptyStats();
   let lastSeq = 0;
@@ -101,7 +105,11 @@ export function simulateEp(
     record(before, a, s);
   };
   const record = (before: GameState, a: Action, after: GameState) => {
-    if (a.type === 'endTurn' && after.currentPlayerIndex !== before.currentPlayerIndex) stats.turns++;
+    // A turn ends when the turn's holder changes (5-6 players: handing the
+    // Special Building Phase on is not a turn).
+    const holder = (x: GameState) => x.turnHolderIndex ?? x.currentPlayerIndex;
+    if (a.type === 'endTurn' && holder(after) !== holder(before)) stats.turns++;
+    if (before.explorersPirates?.specialBuild && a.type !== 'endTurn') stats.specialBuilds++;
     if (a.type === 'epBuildHarbor') stats.harbors++;
     if (a.type === 'buildSettlement') stats.roadSettlements++;
     if (a.type === 'epBuildSettler') stats.settlers++;

@@ -7,10 +7,15 @@ import { rollDie } from '../../rng';
 import type { GameState, PlayerId, Terrain } from '../../types';
 import {
   EP_LAIR_TOKENS,
+  EP_LAIR_TOKENS_5_6,
   EP_REGION_DISCS,
+  EP_REGION_DISCS_5_6,
   EP_START_ISLAND,
+  EP_START_ISLAND_5_6,
+  epRegionPoolCounts,
 } from './board';
-import { EP_COSTS, EP_DEFAULT_VP } from './constants';
+import { EP_COSTS, EP_DEFAULT_VP, EP_SCENARIO_LIST, EXPLORERS_PIRATES_EXPANSION_ID } from './constants';
+import { createGame } from '../../createGame';
 import { exploreHex } from './explore';
 import {
   battleReadyShips,
@@ -577,5 +582,291 @@ describe('missions (Rulebook pp. 13-15)', () => {
 
   it('settlement costs leave the harbor cost table intact', () => {
     expect(EP_COSTS.harbor).toEqual({ wheat: 2, ore: 2 });
+  });
+});
+
+describe('Explorers & Pirates scenarios and 5-6 players', () => {
+  it('lays out each scenario with its rulebook VP target, missions, Council anchors and region tile counts at 3-4 and 5-6 players', () => {
+    for (const sc of EP_SCENARIO_LIST) {
+      const s3 = epGame(1, 3, { scenarioId: sc.id });
+      expect(s3.settings.victoryPointsToWin).toBe(sc.defaultVpToWin);
+      expect(s3.explorersPirates.councilAnchors).toHaveLength(sc.hasCouncil ? 2 : 0);
+      for (const region of ['parrot', 'goose'] as const) {
+        const spec = epRegionPoolCounts(sc.id, 3, region);
+        const tiles = Object.values(s3.explorersPirates.hidden).filter((t) => t.region === region);
+        expect(tiles).toHaveLength(spec.land + spec.sea + spec.gold + spec.shoal + spec.spice);
+        expect(tiles.filter((t) => t.terrain === 'gold')).toHaveLength(spec.gold);
+        expect(tiles.filter((t) => t.shoal !== undefined)).toHaveLength(spec.shoal);
+        expect(tiles.filter((t) => t.terrain === 'spice')).toHaveLength(spec.spice);
+      }
+
+      if (sc.maxPlayers >= 5) {
+        const s5 = epGame(1, 5, { scenarioId: sc.id });
+        expect(s5.settings.victoryPointsToWin).toBe(sc.defaultVpToWin);
+        expect(s5.explorersPirates.startIsland).toHaveLength(22);
+        expect(s5.explorersPirates.harborSites).toHaveLength(18);
+        expect(s5.explorersPirates.fishSupply).toBe(8);
+        expect([...s5.explorersPirates.lairTokens].sort((a, b) => a - b)).toEqual([...EP_LAIR_TOKENS_5_6].sort((a, b) => a - b));
+        for (const h of EP_START_ISLAND_5_6) {
+          expect(s5.board.hexes[`${h.q},${h.r}`]!.numberToken).toBe(h.token);
+        }
+        expect(s5.board.hexes['-4,0']!.terrain).toBe('sheep');
+        for (const region of ['parrot', 'goose'] as const) {
+          const spec = epRegionPoolCounts(sc.id, 5, region);
+          const tiles = Object.values(s5.explorersPirates.hidden).filter((t) => t.region === region);
+          expect(tiles).toHaveLength(spec.land + spec.sea + spec.gold + spec.shoal + spec.spice);
+          expect([...s5.explorersPirates.discs[region]].sort((a, b) => a - b)).toEqual(
+            [...EP_REGION_DISCS_5_6[region]].sort((a, b) => a - b),
+          );
+        }
+      } else {
+        expect(() => epGame(1, 5, { scenarioId: sc.id })).toThrow(/3-4 players/);
+      }
+    }
+  });
+
+  it('Land Ho!: no pirate on a 7, no crews or fish rolls', () => {
+    let s: GameState = runEpSetup(epGame(1, 3, { scenarioId: 'landHo' }));
+    s = applyAction(s, { type: 'rollDice', playerId: 'p0', dice: [3, 4] });
+    expect(s.phase).toBe('main');
+    s = give(s, 'p0', { sheep: 1, ore: 1 });
+    const h = harborsOf(s, 'p0')[0]!;
+    expect(() => applyAction(s, { type: 'epBuildCrew', playerId: 'p0', at: { harbor: h } })).toThrow(/not used/);
+    s = applyAction(s, { type: 'endTurn', playerId: 'p0' });
+    expect(s.phase).toBe('epMovement');
+    expect(() => applyAction(s, { type: 'epFishRoll', playerId: 'p0' })).toThrow(/not in play/);
+  });
+
+  // Face-down positions per row, measured from the Mission Guide maps (pp. 4,
+  // 8, 14, 16), the Rulebook map and the E&P 5-6 rulebook's Examples 1-4;
+  // each goose region is the parrot one mirrored across r = 0. `east` = the
+  // east-most hex of the middle row (the sea printed on the "A2" frame
+  // piece), which also fixes every other row's length.
+  const MAPS: Array<{ id: string; players: number; east: number; parrot: Record<number, number[]> }> = [
+    { id: 'landHo', players: 3, east: 5, parrot: { [-3]: [4, 5], [-2]: [3, 4, 5], [-1]: [2, 4, 5] } },
+    { id: 'pirateLairs', players: 3, east: 6, parrot: { [-3]: [4, 5, 6], [-2]: [3, 4, 5, 6], [-1]: [2, 3, 5, 6] } },
+    { id: 'fishForCatan', players: 4, east: 6, parrot: { [-3]: [4, 5, 6], [-2]: [3, 4, 5, 6], [-1]: [2, 3, 5, 6] } },
+    {
+      id: 'spicesForCatan',
+      players: 3,
+      east: 7,
+      parrot: { [-3]: [4, 5, 6, 7], [-2]: [3, 4, 5, 6, 7], [-1]: [2, 3, 5, 7] },
+    },
+    {
+      id: 'explorersPirates',
+      players: 4,
+      east: 8,
+      parrot: { [-3]: [4, 5, 6, 7, 8], [-2]: [3, 4, 5, 6, 7, 8], [-1]: [2, 3, 5, 7, 8] },
+    },
+    {
+      id: 'pirateLairs',
+      players: 5,
+      east: 6,
+      parrot: { [-4]: [4, 6], [-3]: [3, 4, 5, 6], [-2]: [2, 3, 4, 5, 6], [-1]: [2, 4, 6] },
+    },
+    {
+      id: 'fishForCatan',
+      players: 6,
+      east: 7,
+      parrot: { [-4]: [4, 6, 7], [-3]: [3, 4, 5, 6, 7], [-2]: [2, 3, 4, 7], [-1]: [2, 4, 5, 7] },
+    },
+    {
+      id: 'spicesForCatan',
+      players: 5,
+      east: 7,
+      parrot: { [-4]: [4, 6, 7], [-3]: [3, 4, 5, 6, 7], [-2]: [2, 3, 4, 7], [-1]: [2, 4, 5, 7] },
+    },
+    {
+      id: 'explorersPirates',
+      players: 6,
+      east: 8,
+      parrot: { [-4]: [4, 6, 8], [-3]: [3, 4, 5, 6, 7, 8], [-2]: [2, 3, 4, 5, 6, 7, 8], [-1]: [2, 4, 6, 8] },
+    },
+  ];
+
+  it('pins each map: the face-down regions hex by hex, the frame, and every row of the board', () => {
+    for (const m of MAPS) {
+      const s = epGame(1, m.players, { scenarioId: m.id });
+      const ep = s.explorersPirates;
+      const label = `${m.id} at ${m.players}p`;
+      const expectedParrot = Object.entries(m.parrot).flatMap(([r, qs]) => qs.map((q) => `${q},${r}`));
+      const expectedGoose = Object.entries(m.parrot).flatMap(([r, qs]) => qs.map((q) => `${q + Number(r)},${-Number(r)}`));
+      const inRegion = (region: string) =>
+        Object.entries(ep.regionOf)
+          .filter(([, reg]) => reg === region)
+          .map(([h]) => h)
+          .sort();
+      expect(inRegion('parrot'), label).toEqual([...expectedParrot].sort());
+      expect(inRegion('goose'), label).toEqual([...expectedGoose].sort());
+      expect(ep.frameHexes, label).toEqual([`${m.east},0`]);
+      // Rows: r = -R … R, each from the west edge to `east` (north half) or
+      // `east - r` (south half).
+      const R = m.players >= 5 ? 4 : 3;
+      for (let r = -R; r <= R; r++) {
+        const qs = s.board.hexIds.filter((h) => Number(h.split(',')[1]) === r).map((h) => Number(h.split(',')[0]));
+        expect(Math.min(...qs), `${label} row ${r} west`).toBe(Math.max(-R, -R - r));
+        expect(Math.max(...qs), `${label} row ${r} east`).toBe(r <= 0 ? m.east : m.east - r);
+      }
+    }
+  });
+
+  it('Land Ho! and Pirate Lairs print the starting island terrain; Fish for Catan deals it at random', () => {
+    const terrainAt = (s: GameState, h: string) => s.board.hexes[h]!.terrain;
+    for (const seed of [1, 2, 3]) {
+      const lh = epGame(seed, 3, { scenarioId: 'landHo' });
+      expect(['0,-3', '1,-3', '-1,-1', '-2,2', '-2,3'].map((h) => terrainAt(lh, h))).toEqual([
+        'ore',
+        'wood',
+        'sheep',
+        'brick',
+        'wood',
+      ]);
+      const pl = epGame(seed, 4, { scenarioId: 'pirateLairs' });
+      expect(['0,-3', '1,-3', '-1,-1', '-2,2', '-3,3'].map((h) => terrainAt(pl, h))).toEqual([
+        'sheep',
+        'wood',
+        'ore',
+        'ore',
+        'brick',
+      ]);
+      for (const s of [lh, pl]) {
+        const counts: Record<string, number> = {};
+        for (const h of s.explorersPirates.startIsland) counts[terrainAt(s, h)] = (counts[terrainAt(s, h)] ?? 0) + 1;
+        expect(counts).toEqual({ brick: 2, wood: 4, sheep: 4, wheat: 2, ore: 3 });
+      }
+    }
+    const fish = [1, 2, 3, 4].map((seed) => {
+      const s = epGame(seed, 3, { scenarioId: 'fishForCatan' });
+      return s.explorersPirates.startIsland.map((h) => terrainAt(s, h)).join();
+    });
+    expect(new Set(fish).size).toBeGreaterThan(1);
+  });
+
+  it('Land Ho!: every color starts on its printed spots with the cards around its settlement, at the first roll', () => {
+    const s = createGame({
+      playerNames: ['A', 'B', 'C', 'D'],
+      playerColors: ['orange', 'white', 'red', 'blue'],
+      seed: 4,
+      settings: { expansions: [EXPLORERS_PIRATES_EXPANSION_ID], explorersPiratesScenarioId: 'landHo' },
+      randomizeTurnOrder: false,
+    }) as EpGame;
+    expect(s.phase).toBe('rollOrPlayKnight');
+    expect(s.setupState).toBeUndefined();
+    const touchV = (v: string) => [...s.board.vertices[v]!.hexes].sort();
+    const touchE = (e: string) => [...s.board.edges[e]!.hexes].sort();
+    const sorted = (...hs: string[]) => [...hs].sort();
+    // Mission Guide p. 4 (pieces) and p. 5 (each color's cards).
+    const printed: Record<string, { settlement: string[]; road: string[]; harbor: string[]; ship: string[]; cards: object }> = {
+      blue: {
+        settlement: sorted('0,-3', '-1,-2', '0,-2'),
+        road: sorted('0,-3', '0,-2'),
+        harbor: sorted('-2,2', '-1,2', '-2,3'),
+        ship: sorted('-2,3', '-1,2'),
+        cards: { ore: 1, wheat: 1, sheep: 1 },
+      },
+      red: {
+        settlement: sorted('-3,2', '-2,2', '-3,3'),
+        road: sorted('-2,2', '-3,3'),
+        harbor: sorted('1,-3', '0,-2', '1,-2'),
+        ship: sorted('1,-3', '1,-2'),
+        cards: { wood: 1, brick: 1, ore: 1 },
+      },
+      white: {
+        settlement: sorted('-2,0', '-3,0', '-3,1'),
+        road: sorted('-2,0', '-3,1'),
+        harbor: sorted('-1,0', '-2,1', '-1,1'),
+        ship: sorted('-1,0', '-1,1'),
+        cards: { ore: 1, sheep: 1, wheat: 1 },
+      },
+      orange: {
+        settlement: sorted('-2,-1', '-3,0'),
+        road: sorted('-2,-1', '-3,0'),
+        harbor: sorted('-1,-1', '0,-1', '-1,0'),
+        ship: sorted('-1,0', '0,-1'),
+        cards: { brick: 1, sheep: 1 },
+      },
+    };
+    for (const p of s.players) {
+      const want = printed[p.color]!;
+      const harbors = harborsOf(s, p.id);
+      const plain = p.settlements.filter((v) => !harbors.includes(v));
+      expect(harbors.map(touchV), p.color).toEqual([want.harbor]);
+      expect(plain.map(touchV), p.color).toEqual([want.settlement]);
+      expect(p.roads.map(touchE), p.color).toEqual([want.road]);
+      const ships = s.explorersPirates.ships.filter((x) => x.owner === p.id);
+      expect(ships.map((x) => touchE(x.edge)), p.color).toEqual([want.ship]);
+      expect(ships[0]!.cargo).toEqual(['settler']);
+      const held = Object.fromEntries(Object.entries(p.resources).filter(([, n]) => n > 0));
+      expect(held, p.color).toEqual(want.cards);
+      expect(calculateVictoryPoints(s, p.id, true)).toBe(3);
+    }
+    // 3 players: seats without a printed color fill the colors in order;
+    // the fourth color stays empty.
+    const three = createGame({
+      playerNames: ['A', 'B', 'C'],
+      playerColors: ['purple', 'red', 'teal'],
+      seed: 4,
+      settings: { expansions: [EXPLORERS_PIRATES_EXPANSION_ID], explorersPiratesScenarioId: 'landHo' },
+      randomizeTurnOrder: false,
+    }) as EpGame;
+    const harborHexes = (pid: string) => touchV(harborsOf(three, pid)[0]!);
+    expect(harborHexes('p1')).toEqual(printed.red!.harbor);
+    expect(harborHexes('p0')).toEqual(printed.blue!.harbor);
+    expect(harborHexes('p2')).toEqual(printed.white!.harbor);
+    expect(three.explorersPirates.ships).toHaveLength(3);
+  });
+
+  it('5-6 players: after a turn the others may build in turn order (builds only), then the next player rolls', () => {
+    let s: GameState = runEpSetup(epGame(1, 5));
+    expect(s.settings.specialBuildingPhase).toBe(true);
+    s = applyAction(s, { type: 'rollDice', playerId: 'p0', dice: [2, 2] });
+    s = applyAction(s, { type: 'endTurn', playerId: 'p0' });
+    expect(s.phase).toBe('epMovement');
+    // p2 and p4 can pay for a road; p1 and p3 can't build anything.
+    for (const p of s.players) s = setPlayer(s, p.id, { resources: emptyBank() });
+    s = give(s, 'p2', { wood: 1, brick: 1, ore: 3 });
+    s = give(s, 'p4', { wood: 1, brick: 1 });
+    s = applyAction(s, { type: 'endTurn', playerId: 'p0' });
+    const current = (x: GameState) => x.playerOrder[x.currentPlayerIndex];
+    expect(s.phase).toBe('main');
+    expect(current(s)).toBe('p2');
+    expect(s.turnHolderIndex).toBe(0);
+    expect((s as EpGame).explorersPirates.specialBuild?.queue).toEqual(['p3', 'p4']);
+
+    // No trades with the supply or players, nothing bought with gold.
+    for (const refused of [
+      { type: 'bankTrade' as const, playerId: 'p2', give: 'ore' as const, receive: 'wheat' as const },
+      { type: 'spendGold' as const, playerId: 'p2', resource: 'wheat' as const },
+      { type: 'proposeTrade' as const, playerId: 'p2', give: { ore: 1 }, receive: { wheat: 1 } },
+    ]) {
+      expect(() => applyAction(s, refused as never)).toThrow(/Special Building Phase/);
+    }
+
+    // Nobody wins outside their own turn: with the target lowered to what
+    // everyone has, p2's build doesn't end the game…
+    s = { ...s, settings: { ...s.settings, victoryPointsToWin: calculateVictoryPoints(s, 'p2', true) } };
+    const edge = s.board.edgeIds.find((e) => canConnectRoad(s, 'p2', e))!;
+    const roads = s.players.find((p) => p.id === 'p2')!.roads.length;
+    s = applyAction(s, { type: 'buildRoad', playerId: 'p2', edge });
+    expect(s.players.find((p) => p.id === 'p2')!.roads).toHaveLength(roads + 1);
+    expect(s.phase).toBe('main');
+
+    s = applyAction(s, { type: 'endTurn', playerId: 'p2' });
+    expect(current(s)).toBe('p4');
+    s = applyAction(s, { type: 'endTurn', playerId: 'p4' });
+    // …and the next player, p1, wins as their turn begins.
+    expect(s.explorersPirates?.specialBuild).toBeUndefined();
+    expect(s.phase).toBe('gameOver');
+    expect(s.winner).toBe('p1');
+  });
+
+  it('5-6 players: the turn passes straight on when nobody can build', () => {
+    let s: GameState = runEpSetup(epGame(2, 6));
+    s = applyAction(s, { type: 'rollDice', playerId: 'p0', dice: [2, 2] });
+    s = applyAction(s, { type: 'endTurn', playerId: 'p0' });
+    for (const p of s.players) s = setPlayer(s, p.id, { resources: emptyBank() });
+    s = applyAction(s, { type: 'endTurn', playerId: 'p0' });
+    expect(s.phase).toBe('rollOrPlayKnight');
+    expect(s.playerOrder[s.currentPlayerIndex]).toBe('p1');
   });
 });

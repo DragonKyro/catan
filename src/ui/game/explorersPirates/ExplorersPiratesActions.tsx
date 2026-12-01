@@ -6,6 +6,8 @@ import { canAfford, totalResources } from '@/game/resources';
 import { canConnectRoad, canPlaceSettlement } from '@/game/placement';
 import {
   buildableShipEdges,
+  epHasMission,
+  epScenarioOf,
   epSupply,
   farmCount,
   harborUpgradeSpots,
@@ -43,6 +45,8 @@ export function EpMainButtons({ game, acting }: { game: GameState; acting: Playe
   const shipEdges = buildableShipEdges(game, acting);
   const fastGold = farmCount(game, acting, 'fastGold');
   const fastLeft = fastGold - game.explorersPirates.fastGoldUsed;
+  // 5-6 players: another player's Special Building Phase (builds only).
+  const specialBuild = !!game.explorersPirates.specialBuild;
   const pieceButton = (piece: 'settler' | 'crew') => {
     const left = piece === 'settler' ? supply.settlers : supply.crews;
     const spots = pieceSpots(game, acting, piece, false);
@@ -126,8 +130,8 @@ export function EpMainButtons({ game, acting }: { game: GameState; acting: Playe
         ⛵ Ship
       </Button>
       {pieceButton('settler')}
-      {pieceButton('crew')}
-      {fastGold > 0 && (
+      {epScenarioOf(game).hasCrews && pieceButton('crew')}
+      {!specialBuild && fastGold > 0 && (
         <Button
           disabled={fastLeft <= 0 || totalResources(res) === 0}
           onClick={() => openDialog('epFastGold')}
@@ -140,28 +144,43 @@ export function EpMainButtons({ game, acting }: { game: GameState; acting: Playe
           ⚡🪙 Fast Gold
         </Button>
       )}
-      <Button
-        onClick={() => openDialog('coins')}
-        title="Coins: spend 2 gold for any card (twice a turn), or buy 1 gold with 3 cards"
-      >
-        🪙 Coins ({player.gold ?? 0})
-      </Button>
-      <Button
-        onClick={() => openDialog('playerTrade')}
-        disabled={!!game.pendingTrade}
-        title="Trade with players, or 3:1 with the supply (the window's Bank button)"
-      >
-        🤝 Trade
-      </Button>
-      <div className="actionbar-slot actionbar-slot-end">
+      {!specialBuild && (
         <Button
-          variant="primary"
-          fullWidth
-          onClick={() => dispatch({ type: 'endTurn', playerId: acting })}
-          title="End the Action phase: move your ships, then Done passes the turn"
+          onClick={() => openDialog('coins')}
+          title="Coins: spend 2 gold for any card (twice a turn), or buy 1 gold with 3 cards"
         >
-          ⛵ Movement ▸
+          🪙 Coins ({player.gold ?? 0})
         </Button>
+      )}
+      {!specialBuild && (
+        <Button
+          onClick={() => openDialog('playerTrade')}
+          disabled={!!game.pendingTrade}
+          title="Trade with players, or 3:1 with the supply (the window's Bank button)"
+        >
+          🤝 Trade
+        </Button>
+      )}
+      <div className="actionbar-slot actionbar-slot-end">
+        {specialBuild ? (
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={() => dispatch({ type: 'endTurn', playerId: acting })}
+            title="Special Building Phase: build if you like (no trades, gold or ship moves), then pass to the next player"
+          >
+            🔨 Done building ▸
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={() => dispatch({ type: 'endTurn', playerId: acting })}
+            title="End the Action phase: move your ships, then Done passes the turn"
+          >
+            ⛵ Movement ▸
+          </Button>
+        )}
       </div>
     </>
   );
@@ -367,19 +386,21 @@ export function EpPhaseBar({ game, acting }: { game: GameState; acting: PlayerId
           )}
         </>
       )}
-      <Button
-        disabled={m.fishRolled}
-        onClick={() => dispatch({ type: 'epFishRoll', playerId: acting })}
-        title={
-          m.fishRolled
-            ? 'You already rolled for fish this turn'
-            : ep.shoals.length === 0
-              ? 'Roll a die for fish (no shoal found yet, so nothing can appear)'
-              : 'Roll a die once: a fish haul appears on the explored shoal with that number (unless it has one, the pirate is there, or the supply is empty)'
-        }
-      >
-        🎲 Fish
-      </Button>
+      {epHasMission(game, 'fish') && (
+        <Button
+          disabled={m.fishRolled}
+          onClick={() => dispatch({ type: 'epFishRoll', playerId: acting })}
+          title={
+            m.fishRolled
+              ? 'You already rolled for fish this turn'
+              : ep.shoals.length === 0
+                ? 'Roll a die for fish (no shoal found yet, so nothing can appear)'
+                : 'Roll a die once: a fish haul appears on the explored shoal with that number (unless it has one, the pirate is there, or the supply is empty)'
+          }
+        >
+          🎲 Fish
+        </Button>
+      )}
       <div className="actionbar-slot actionbar-slot-end">
         <Button
           variant="primary"

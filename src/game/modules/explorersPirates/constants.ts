@@ -8,7 +8,110 @@ export const EXPLORERS_PIRATES_SCENARIO_ID = 'explorersPirates';
 
 export const EP_DEFAULT_VP = 17;
 export const EP_MIN_PLAYERS = 3;
-export const EP_MAX_PLAYERS = 4;
+export const EP_MAX_PLAYERS = 6;
+
+export type EpScenarioId =
+  | 'landHo'
+  | 'pirateLairs'
+  | 'fishForCatan'
+  | 'spicesForCatan'
+  | 'explorersPirates';
+
+export interface EpScenario {
+  id: EpScenarioId;
+  name: string;
+  description: string;
+  minPlayers: number;
+  maxPlayers: number;
+  defaultVpToWin: number;
+  missions: readonly EpMission[];
+  hasCouncil: boolean;
+  hasPirate: boolean;
+  hasCrews: boolean;
+}
+
+export const EP_SCENARIO_LIST: readonly EpScenario[] = [
+  {
+    id: 'landHo',
+    name: 'Land Ho!',
+    description:
+      'Introductory scenario: explore the unknown seas with ships and settlers and found settlements on the discovered islands. No missions, crews or pirate ship. 8 VP wins (3-4 players).',
+    minPlayers: 3,
+    maxPlayers: 4,
+    defaultVpToWin: 8,
+    missions: [],
+    hasCouncil: false,
+    hasPirate: false,
+    hasCrews: false,
+  },
+  {
+    id: 'pirateLairs',
+    name: 'Pirate Lairs',
+    description:
+      'Discover gold fields guarded by pirate lairs and send crews to capture them for gold and mission VPs. Introduces crews and the pirate ship. 12 VP wins.',
+    minPlayers: 3,
+    maxPlayers: 6,
+    defaultVpToWin: 12,
+    missions: ['pirateLairs'],
+    hasCouncil: false,
+    hasPirate: true,
+    hasCrews: true,
+  },
+  {
+    id: 'fishForCatan',
+    name: 'Fish for Catan',
+    description:
+      'Capture pirate lairs and catch fish hauls from shoals to deliver to the Council of Catan. Two missions in play (Pirate Lairs and Fish for Catan). 15 VP wins.',
+    minPlayers: 3,
+    maxPlayers: 6,
+    defaultVpToWin: 15,
+    missions: ['pirateLairs', 'fish'],
+    hasCouncil: true,
+    hasPirate: true,
+    hasCrews: true,
+  },
+  {
+    id: 'spicesForCatan',
+    name: 'Spices for Catan',
+    description:
+      'Befriend spice farm villages for special abilities (Swift Voyage, Fast Gold, Pirate Bonus) and deliver spice sacks and fish hauls to the Council of Catan. 15 VP wins.',
+    minPlayers: 3,
+    maxPlayers: 6,
+    defaultVpToWin: 15,
+    missions: ['fish', 'spice'],
+    hasCouncil: true,
+    hasPirate: true,
+    hasCrews: true,
+  },
+  {
+    id: 'explorersPirates',
+    name: 'Explorers & Pirates',
+    description:
+      'The complete scenario with all three missions: capture pirate lairs on gold fields, catch fish hauls, and trade with spice farms for advantages and spices. 17 VP wins.',
+    minPlayers: 3,
+    maxPlayers: 6,
+    defaultVpToWin: 17,
+    missions: ['pirateLairs', 'fish', 'spice'],
+    hasCouncil: true,
+    hasPirate: true,
+    hasCrews: true,
+  },
+];
+
+export const EP_SCENARIOS: Record<string, EpScenario> = Object.fromEntries(
+  EP_SCENARIO_LIST.map((s) => [s.id, s]),
+);
+
+export const EP_SCENARIO_ORDER: { id: EpScenarioId; label: string }[] = EP_SCENARIO_LIST.map(
+  (s) => ({ id: s.id, label: s.name }),
+);
+
+export function getEpScenario(id?: string): EpScenario {
+  const key = id ?? EXPLORERS_PIRATES_SCENARIO_ID;
+  const s = EP_SCENARIOS[key];
+  if (!s) throw new Error(`Unknown Explorers & Pirates scenario: ${key}`);
+  return s;
+}
 
 // Building costs (player aid). Road and settlement use the base COSTS; a
 // settler costs the same as a settlement.
@@ -68,6 +171,11 @@ export const EP_LAIR_CREWS = 3;
 export const EP_LAIR_GOLD = 2;
 
 export const EP_FISH_HAULS = 6;
+export const EP_FISH_HAULS_5_6 = 8;
+
+export function epFishHaulsFor(numPlayers: number): number {
+  return numPlayers >= 5 ? EP_FISH_HAULS_5_6 : EP_FISH_HAULS;
+}
 
 // Mission tracks: VP printed next to each space (space 1 first). A marker
 // on the start space scores nothing. The track's leader holds its 1 VP

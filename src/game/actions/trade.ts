@@ -17,8 +17,14 @@ import { RESOURCES } from '../types';
 import { currentPlayerId, updatePlayer, getPlayer, isPairedPlayer2 } from '../helpers';
 import { addResources, subtractResources } from '../resources';
 import { addGold } from '../modules/traders/coins/gold';
+import { activeModulesFor } from '../moduleLookup';
 
 export function getBankTradeRate(state: GameState, playerId: string, give: Resource): number {
+  // A rule set with its own supply rates (Starfarers) decides.
+  for (const mod of activeModulesFor(state)) {
+    const own = mod.bankTradeRate?.(state, playerId, give);
+    if (own !== undefined) return own;
+  }
   const player = getPlayer(state, playerId);
   // Explorers & Pirates trades 3:1 with the supply (state.supplyTradeRate).
   let rate = state.supplyTradeRate ?? 4;

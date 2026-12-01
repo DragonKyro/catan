@@ -118,4 +118,17 @@ describe('All-AI T&B 5-6', () => {
     expect(total(rs, 'p2:expel')).toBeGreaterThan(3);
     expect(total(rs, 'ba:doubleLanding')).toBeGreaterThan(5);
   }, 120000);
+
+  it('Traders & Barbarians: games finish; wagons move and deliver across the 7 commodity hexes, by Player 2 too', () => {
+    const rs = games('tradersAndBarbarians');
+    expectFinished(rs);
+    expect(total(rs, 'moveWagon')).toBeGreaterThan(20);
+    expect(total(rs, 'p2:moveWagon')).toBeGreaterThan(10);
+    expect(total(rs, 'upgradeWagon')).toBeGreaterThan(3);
+    const delivered = rs.reduce(
+      (s, r) => s + Object.values(r.final.tradersBarbarians!.wagons).reduce((a, w) => a + w.delivered, 0),
+      0,
+    );
+    expect(delivered).toBeGreaterThan(10);
+  }, 120000);
 });

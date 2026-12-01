@@ -1,0 +1,1020 @@
+/* The Rivals for Catan table. Parchment cards on the board's sea; the board
+   area scrolls inside itself (the game screen never scrolls as a page), and
+   each principality row scrolls sideways when it grows wider than the board. */
+
+.rivals-board {
+  --rv-region-w: 78px;
+  --rv-node-w: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  color: var(--text);
+  padding-top: 0;
+}
+
+.rivals-board.is-preview {
+  padding-top: 12px;
+}
+
+.rv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.rv-muted {
+  color: var(--text-soft);
+}
+
+.rv-section {
+  background: var(--card-bg, var(--panel));
+  border: 1px solid var(--panel-border);
+  border-radius: var(--card-radius, 10px);
+  padding: 6px 10px 8px;
+  box-shadow: var(--card-shadow);
+  min-width: 0;
+}
+
+.rv-player {
+  /* Clear of the sticky status line when scrolled into view. */
+  scroll-margin-top: 60px;
+}
+
+/* While a prompt is docked over the board, leave room to scroll anything
+   (your principality, the opponent's) up above it. */
+.gameview-board:has(.rv-prompt-dock .dialog-dock) .rivals-board {
+  padding-bottom: 60vh;
+  padding-bottom: 60dvh;
+}
+
+.rv-section.is-mine {
+  border-color: var(--accent-strong);
+}
+
+/* The whose-turn line sits between the ? / ⌂ buttons (left) and the clock
+   (right) and stays in view while the table scrolls under it. */
+.rv-status-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: 0 -12px;
+  padding: 12px 84px 4px 100px;
+  background: var(--ocean);
+}
+
+.rv-status {
+  min-height: 40px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: var(--card-radius, 10px);
+  background: var(--panel);
+  border: 1px solid var(--accent-strong);
+  box-shadow: var(--card-shadow);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.rv-status-note {
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+/* --- Player header ---------------------------------------------------- */
+
+.rv-player-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 4px;
+  font-size: 0.8rem;
+}
+
+.rv-player-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rv-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(40, 25, 10, 0.75);
+  flex: 0 0 auto;
+}
+
+.rv-turn-pill {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.rv-vp {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-stats,
+.rv-stock,
+.rv-opp-hand {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rv-stat {
+  background: var(--panel-soft);
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  padding: 0 7px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-stat.is-token {
+  background: var(--accent);
+  border-color: var(--accent-strong);
+  color: var(--on-accent);
+}
+
+/* --- Resources -------------------------------------------------------- */
+
+.rv-res {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-soft);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.rv-res.is-dim {
+  opacity: 0.5;
+}
+
+.rv-res-wood { background: color-mix(in srgb, var(--terrain-wood) 22%, var(--panel)); border-color: var(--terrain-wood); }
+.rv-res-brick { background: color-mix(in srgb, var(--terrain-brick) 24%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-brick) 85%, #3a1d05); }
+.rv-res-sheep { background: color-mix(in srgb, var(--terrain-sheep) 38%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-sheep) 65%, #2b4a0a); }
+.rv-res-wheat { background: color-mix(in srgb, var(--terrain-wheat) 40%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-wheat) 70%, #5a3a05); }
+.rv-res-ore { background: color-mix(in srgb, var(--terrain-ore) 28%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-ore) 85%, #1d1d25); }
+.rv-res-gold { background: color-mix(in srgb, var(--terrain-gold) 30%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-gold) 85%, #4a2e00); }
+
+/* --- Principality ----------------------------------------------------- */
+
+.rv-principality-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 2px;
+}
+
+.rv-principality {
+  display: grid;
+  grid-auto-rows: minmax(48px, auto);
+  gap: 4px;
+  width: max-content;
+  margin: 0 auto;
+}
+
+.rv-region,
+.rv-site,
+.rv-node,
+.rv-road {
+  box-sizing: border-box;
+  border-radius: 7px;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  min-width: 0;
+}
+
+button.rv-region,
+button.rv-site,
+button.rv-node,
+button.rv-road {
+  cursor: pointer;
+}
+
+.rv-region {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 4px;
+  row-gap: 1px;
+  align-items: center;
+  align-content: center;
+  padding: 3px 5px;
+  border: 1.5px solid var(--panel-border);
+  font-size: 0.72rem;
+}
+
+.rv-region-wood { background: color-mix(in srgb, var(--terrain-wood) 26%, var(--panel)); border-color: var(--terrain-wood); }
+.rv-region-brick { background: color-mix(in srgb, var(--terrain-brick) 26%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-brick) 85%, #3a1d05); }
+.rv-region-sheep { background: color-mix(in srgb, var(--terrain-sheep) 38%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-sheep) 70%, #2b4a0a); }
+.rv-region-wheat { background: color-mix(in srgb, var(--terrain-wheat) 40%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-wheat) 70%, #5a3a05); }
+.rv-region-ore { background: color-mix(in srgb, var(--terrain-ore) 32%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-ore) 85%, #1d1d25); }
+.rv-region-gold { background: color-mix(in srgb, var(--terrain-gold) 32%, var(--panel)); border-color: color-mix(in srgb, var(--terrain-gold) 85%, #4a2e00); }
+
+.rv-region-die {
+  grid-row: 1;
+  grid-column: 1;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #fffaf0;
+  border: 1.5px solid rgba(40, 25, 10, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.rv-region-name {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rv-region-stock {
+  grid-row: 1;
+  grid-column: 2;
+  display: inline-flex;
+  gap: 1px;
+}
+
+.rv-pip {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px dashed rgba(40, 25, 10, 0.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  line-height: 1;
+}
+
+.rv-pip.is-full {
+  border: 1px solid rgba(40, 25, 10, 0.6);
+  background: #fffaf0;
+}
+
+.rv-region-cache {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  font-weight: 700;
+  font-size: 0.66rem;
+  background: #fff3cf;
+  border-radius: 4px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--terrain-gold) 80%, #4a2e00);
+  justify-self: start;
+}
+
+.rv-region-mini {
+  width: var(--rv-region-w);
+}
+
+.rv-site {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 4px;
+  border: 1.5px dashed var(--panel-border);
+  background: transparent;
+  font-size: 0.7rem;
+}
+
+.rv-site.is-filled {
+  border-style: solid;
+  background: var(--panel);
+  justify-content: flex-start;
+}
+
+.rv-site.is-filled.rv-kind-cityBuilding { border-color: #b04a3a; }
+.rv-site.is-filled.rv-kind-unitHero,
+.rv-site.is-filled.rv-kind-unitOther { border-color: #4f6ea8; }
+.rv-site.is-filled.rv-kind-unitTradeShip { border-color: #2f7d8a; }
+.rv-site.is-filled.rv-kind-building { border-color: #6f9a2a; }
+
+.rv-site-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.rv-site-name {
+  font-weight: 700;
+}
+
+.rv-site-note {
+  font-size: 0.6rem;
+  color: var(--text-soft);
+}
+
+.rv-site-empty {
+  color: var(--text-soft);
+  font-style: italic;
+  font-size: 0.68rem;
+}
+
+.rv-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 3px;
+  border: 2px solid rgba(80, 55, 25, 0.55);
+  background: #fbf1d8;
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.rv-node.is-city {
+  border-color: var(--accent-strong);
+  background: #f8e6b6;
+}
+
+.rv-node-icon {
+  font-size: 1.05rem;
+  line-height: 1.1;
+}
+
+.rv-node-name {
+  font-weight: 700;
+}
+
+.rv-node-vp {
+  font-size: 0.65rem;
+  color: var(--text-soft);
+}
+
+.rv-road {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  color: #6a4a22;
+  border: 1.5px dashed transparent;
+  background: transparent;
+}
+
+.rv-road.is-built {
+  font-weight: 700;
+}
+
+.rv-road-end:not(.is-built) {
+  border-color: var(--panel-border);
+}
+
+.rv-road-end.is-built {
+  border: 1.5px solid #a07a48;
+  background: #efe0bd;
+}
+
+/* The expansions' card types: region expansions (one row out from their
+   region), road complements (on their road), metropolises (on their city),
+   marker cards (a strip under the principality), foreign cards. */
+.rv-site.is-filled.rv-region-expansion { border-color: #8a6a2a; background: #fff3cf; }
+.rv-site.is-filled.rv-kind-extraordinarySite { border-color: #8a6a2a; }
+.rv-site.is-filled.rv-kind-unitSage { border-color: #6a4f9a; }
+.rv-site.is-filled.rv-kind-marker { border-color: #7a7a7a; border-style: dotted; }
+.rv-road.has-complement { flex-direction: column; gap: 1px; }
+.rv-road-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.6rem;
+  line-height: 1.1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: #e3eef7;
+  border: 1px solid #5a8ab0;
+  color: var(--text);
+}
+.rv-node.is-metropolis { border-color: #b08a2a; box-shadow: inset 0 0 0 2px #e8c96a; }
+.rv-foreign { color: #8a2a2a; font-weight: 700; }
+.rv-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 4px;
+}
+.rv-markers .rv-site { min-width: 110px; }
+
+/* Cells a prompt lets you click, and the ones you picked. */
+.is-pickable {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+button.is-pickable:hover,
+button.is-pickable:focus-visible {
+  background-color: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+
+.is-picked {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-strong) 35%, transparent);
+}
+
+/* --- Center ----------------------------------------------------------- */
+
+.rv-center {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.76rem;
+}
+
+.rv-center-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.rv-center-title {
+  font-family: var(--display-font);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.rv-tokens {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rv-token,
+.rv-pile {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-soft);
+}
+
+.rv-field-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-soft);
+}
+
+.rv-roll {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rv-die {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #c0533c;
+  color: #fff;
+  border: 1.5px solid #1a1a1a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 1rem;
+}
+
+.rv-event-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1.5px solid #1a1a1a;
+  background: #f4f1ea;
+  font-weight: 700;
+}
+
+.rv-event-face.rv-event-brigand {
+  background: #f6d8d0;
+  border-color: #8a2a1a;
+}
+
+.rv-event-card {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  max-width: 100%;
+}
+
+.rv-event-text {
+  font-size: 0.75rem;
+}
+
+.rv-faceup-row {
+  align-items: flex-start;
+}
+
+.rv-faceup,
+.rv-discard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 190px;
+}
+
+.rv-center .rv-card {
+  padding: 4px 6px;
+  gap: 2px;
+}
+
+/* --- Cards ------------------------------------------------------------ */
+
+.rv-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px;
+}
+
+.rv-hand-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.rv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1.5px solid var(--panel-border);
+  border-left-width: 5px;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: #fffaf0;
+  font-size: 0.75rem;
+  min-width: 0;
+}
+
+.rv-card.rv-kind-action { border-left-color: #8a6a3a; }
+.rv-card.rv-kind-building { border-left-color: #6f9a2a; }
+.rv-card.rv-kind-cityBuilding { border-left-color: #b04a3a; }
+.rv-card.rv-kind-unitHero,
+.rv-card.rv-kind-unitOther { border-left-color: #4f6ea8; }
+.rv-card.rv-kind-unitTradeShip { border-left-color: #2f7d8a; }
+.rv-card.rv-kind-regionExpansion { border-left-color: #a0702a; }
+
+.rv-card.is-clickable {
+  padding: 0;
+}
+
+.rv-card-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.rv-card.is-clickable .rv-card-actions {
+  padding: 0 8px 6px;
+}
+
+.rv-card-pick:hover,
+.rv-card-pick:focus-visible {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.rv-card.is-selected {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.rv-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.rv-card-name {
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+
+.rv-cost {
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.rv-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.68rem;
+  color: var(--text-soft);
+}
+
+.rv-card-set {
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.rv-points {
+  display: inline-flex;
+  gap: 3px;
+  color: var(--text);
+}
+
+.rv-point {
+  font-weight: 700;
+}
+
+.rv-card-text {
+  line-height: 1.25;
+}
+
+.rv-card-status {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #8a2a1a;
+}
+
+.rv-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.rv-card.is-compact .rv-card-name {
+  font-size: 0.78rem;
+}
+
+.rv-card-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  border-radius: 3px;
+  border: 1px solid rgba(40, 25, 10, 0.7);
+  background: #7a4e2a;
+  color: #f3e2b8;
+  font-size: 0.55rem;
+  flex: 0 0 auto;
+}
+
+.rv-card-back.rv-set-eraOfGold { background: #9a7a1a; }
+.rv-card-back.rv-set-eraOfTurmoil { background: #7a2a2a; }
+.rv-card-back.rv-set-eraOfProgress { background: #2a4a7a; }
+
+/* --- Prompts ---------------------------------------------------------- */
+
+/* The prompt never grows past the board's own size. */
+.gameview-dialog-overlay.rv-prompt-dock {
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  transform: none;
+  width: auto;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.gameview-dialog-overlay.rv-prompt-dock .dialog-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: min(620px, 100%);
+  /* Room above it for the principality you pick from. */
+  max-height: min(100%, 62vh);
+}
+
+.gameview-dialog-overlay.rv-prompt-dock .dialog-docked {
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+  max-height: none;
+  max-width: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.rv-prompt-dock .dialog-body {
+  min-height: 0;
+}
+
+.rv-prompt-text {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.rv-prompt-sub {
+  margin: 4px 0;
+  font-size: 0.85em;
+  color: var(--text-soft);
+}
+
+.rv-prompt-missing {
+  margin: 6px 0 0;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: #8a2a1a;
+}
+
+.rv-section-field {
+  margin-top: 8px;
+}
+
+.rv-section-field > .rv-field-label {
+  margin-bottom: 4px;
+}
+
+.rv-option-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rv-option,
+.rv-choice {
+  font: inherit;
+  color: var(--text);
+  border: 1.5px solid var(--panel-border);
+  background: var(--paper-btn, var(--panel));
+  border-radius: 8px;
+  padding: 5px 9px;
+  cursor: pointer;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.rv-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  gap: 1px;
+}
+
+.rv-option-sub {
+  font-size: 0.8em;
+  color: var(--text-soft);
+}
+
+.rv-option.is-on,
+.rv-choice.is-on {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 28%, var(--panel));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.rv-option:disabled,
+.rv-choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rv-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rv-die-choice {
+  justify-content: center;
+  min-width: 40px;
+  font-weight: 800;
+  font-size: 1.05em;
+}
+
+.rv-inline-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.rv-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 10px;
+}
+
+.rv-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rv-picker-row.is-dim {
+  opacity: 0.5;
+}
+
+.rv-picker-name {
+  min-width: 46px;
+  font-weight: 600;
+}
+
+.rv-picker-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1.5px solid var(--panel-border);
+  background: var(--paper-btn, var(--panel));
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.rv-picker-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rv-picker-value {
+  min-width: 18px;
+  text-align: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-picker-cap {
+  font-size: 0.75em;
+  color: var(--text-soft);
+}
+
+.rv-arrange {
+  display: grid;
+  grid-template-columns: var(--rv-region-w, 78px) 32px var(--rv-region-w, 78px) 32px var(--rv-region-w, 78px);
+  gap: 4px;
+  justify-content: center;
+  align-items: center;
+  --rv-region-w: 84px;
+}
+
+.rv-arrange-node {
+  text-align: center;
+  font-size: 1.1rem;
+}
+
+.rv-arrange-road {
+  text-align: center;
+  color: #6a4a22;
+}
+
+.rv-region-pickgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+  --rv-region-w: 100%;
+}
+
+.rv-place-region {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rv-stack-choice {
+  min-height: 40px;
+}
+
+/* --- Bottom strip ----------------------------------------------------- */
+
+.rv-strip-res {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rv-strip-line {
+  font-size: 0.8rem;
+  color: var(--text-soft);
+}
+
+.actionbar .rv-end-wide {
+  grid-column: span 4;
+}
+
+/* A wide board: your hand in a column beside the table, so it's in view
+   with both principalities (the table column scrolls sideways as it grows). */
+@media (min-width: 1320px) and (min-height: 600px) {
+  .rivals-board.has-hand {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 330px);
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas:
+      "status status"
+      "top hand"
+      "center hand"
+      "bottom hand"
+      ". hand";
+    align-content: start;
+  }
+  .rivals-board.has-hand .rv-status-bar { grid-area: status; }
+  .rivals-board.has-hand .rv-area-top { grid-area: top; }
+  .rivals-board.has-hand .rv-area-center { grid-area: center; }
+  .rivals-board.has-hand .rv-area-bottom { grid-area: bottom; }
+  .rivals-board.has-hand .rv-area-hand {
+    grid-area: hand;
+    align-self: stretch;
+    min-height: 0;
+  }
+  .rivals-board.has-hand .rv-hand-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Compact screens: smaller cells, the prompt a bit shorter so the board
+   stays visible above it. */
+@media (max-width: 900px),
+  (orientation: landscape) and (max-height: 500px) and (max-width: 1100px) {
+  .rivals-board {
+    --rv-region-w: 70px;
+    --rv-node-w: 80px;
+    padding: 56px 6px 64px;
+    gap: 6px;
+  }
+  .rv-status-bar {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .rv-section {
+    padding: 6px;
+  }
+  .rv-card-grid,
+  .rv-hand-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  /* A small board: the prompt may take all of it. */
+  .gameview-dialog-overlay.rv-prompt-dock .dialog-dock {
+    max-height: 100%;
+  }
+}
+
+/* A placed card's ability button: long names (Manifesto of Humane Conduct)
+   take at most two lines, like the other buttons' icon + word, instead of
+   spilling over the next button; the button's title has the full name. */
+.rv-ability-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 0.85em;
+  line-height: 1.15;
+}

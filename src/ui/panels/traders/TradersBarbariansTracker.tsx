@@ -75,7 +75,9 @@ export function TradersBarbariansTracker({ game }: { game: GameState }) {
         })}
       </ul>
       <ul className="scenario-panel-chips">
-        {tb.locations.map((loc) => {
+        {(['quarry', 'castle', 'glassworks'] as const).map((id) => {
+          const loc = tb.locations.find((l) => l.id === id);
+          if (!loc) return null;
           const mix: Partial<Record<CommodityGood, number>> = {};
           for (const g of loc.stack) mix[g] = (mix[g] ?? 0) + 1;
           return (
@@ -106,7 +108,8 @@ export function TradersBarbariansTracker({ game }: { game: GameState }) {
       <div className="scenario-panel-note">
         End of your turn: your wagon moves. Each edge costs 2 MP without a road, 1 on your road, 1 + 1 gold
         (to its owner) on a rival’s road, +2 with a barbarian; 1 wheat = +2 MP. Entering a plaza ends the
-        move: deliver a token it buys (1 VP + gold), then pick up the next. 2s and 12s are re-rolled.
+        move: deliver a token it buys (1 VP + gold), then pick up the next.
+        {game.players.length < 5 ? ' 2s and 12s are re-rolled.' : ''}
       </div>
       {last && last.length > 0 && (
         <div className="scenario-panel-note" style={{ fontStyle: 'normal' }}>

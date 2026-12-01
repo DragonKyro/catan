@@ -33,9 +33,11 @@ import {
 import { exploreAroundEdge } from './explore';
 import { advanceTrack, resolveLair } from './missions';
 import { openPirateActivation } from './production';
+import { advanceSpecialBuild, closeSpecialBuild, openSpecialBuild } from './specialBuild';
 import {
   battleReadyShips,
   chaseNumbers,
+  epHasMission,
   foundableVertices,
   harborsAtShip,
   hasRoomFor,
@@ -332,6 +334,7 @@ export function handleEpChasePirate(state: GameState, action: EpChasePirateActio
 // fish haul (not if it has one, the pirate is there, or the supply is out).
 export function handleEpFishRoll(state: GameState, action: EpFishRollAction): GameState {
   assertMovement(state, action.playerId);
+  if (!epHasMission(state, 'fish')) throw new Error('Fish are not in play in this scenario');
   const ep = state.explorersPirates;
   if (ep.movement.fishRolled) throw new Error('You already rolled for fish this turn');
   const [die, rng] = rollDie(state.rngState);
@@ -355,6 +358,15 @@ export function withEpEndTurn(inner: ActionHandler<EndTurnAction>): ActionHandle
   return (state, action) => {
     if (!isExplorersPirates(state)) return inner(state, action);
     if (action.playerId !== currentPlayerId(state)) throw new Error('Not your turn');
+    // 5-6 players, the Special Building Phase: this builder is done; the
+    // next one builds, or the turn passes on.
+    if (state.explorersPirates.specialBuild) {
+      if (state.phase !== 'main') throw new Error(`Cannot end the Special Building Phase in phase ${state.phase}`);
+      const handedOn = advanceSpecialBuild(state);
+      if (handedOn) return handedOn;
+      const back = closeSpecialBuild(state);
+      return inner(back, { ...action, playerId: currentPlayerId(back) });
+    }
     if (state.phase === 'main') {
       if (!state.hasRolledThisTurn) throw new Error('Must roll dice before ending turn');
       return patchEp({ ...state, phase: 'epMovement', pendingTrade: undefined }, (ep) => ({
@@ -380,6 +392,11 @@ export function withEpEndTurn(inner: ActionHandler<EndTurnAction>): ActionHandle
       // the target here wins on their own turn.
       if (calculateVictoryPoints(next, action.playerId, true) >= next.settings.victoryPointsToWin) {
         return { ...next, winner: action.playerId, phase: 'gameOver' };
+      }
+      // 5-6 players: the others may build before the turn passes.
+      if (next.settings.specialBuildingPhase) {
+        const building = openSpecialBuild(next);
+        if (building) return building;
       }
       return inner(next, action);
     }

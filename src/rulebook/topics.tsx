@@ -13,6 +13,8 @@ import { RULE_OPTION_TOPICS } from './base/ruleOptions';
 import { CITIES_AND_KNIGHTS_TOPICS } from './citiesAndKnights/topics';
 import { TRADERS_TOPICS } from './traders/topics';
 import { EXPLORERS_PIRATES_TOPICS } from './explorersPirates/topics';
+import { RIVALS_TOPICS } from './rivals/topics';
+import { STARFARERS_TOPICS } from './starfarers/topics';
 
 export interface Topic {
   id: string;
@@ -321,5 +323,11 @@ export const TOPICS: Topic[] = [
   // phases, sailing, exploring, missions, the pirate ship and scoring.
   ...EXPLORERS_PIRATES_TOPICS.map((t, i) =>
     i === 0 ? { ...t, section: 'Explorers & Pirates' } : t,
+  ),
+  ...RIVALS_TOPICS.map((t, i) =>
+    i === 0 ? { ...t, section: 'The Rivals for Catan' } : t,
+  ),
+  ...STARFARERS_TOPICS.map((t, i) =>
+    i === 0 ? { ...t, section: 'Catan: Starfarers & Starfarers Duel' } : t,
   ),
 ];

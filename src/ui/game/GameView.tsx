@@ -3,6 +3,8 @@ import { useGameStore } from '@/store/gameStore';
 import { useNetworkStore } from '@/store/networkStore';
 import { DialogShell } from '@/ui/shared/DialogShell';
 import { Board } from './Board';
+import { ruleSetUi, useGameScreenReady } from './ruleSetUi';
+import { LoadingScreen } from '@/ui/shared/lazyScreens';
 import { AIDriver } from './AIDriver';
 import { TurnTimer } from './TurnTimer';
 import { ConnectionStatusOverlay } from './ConnectionStatusOverlay';
@@ -43,8 +45,27 @@ import { CKCardCheatsheet } from '@/ui/panels/citiesAndKnights/CKCardCheatsheet'
 import { BoardAnimations } from './animations/BoardAnimations';
 import './GameView.css';
 
+// The Rivals for Catan and Starfarers draw their own boards and panels,
+// loaded with their rules when such a game opens (ruleSetUi.ts).
 export function GameView() {
+  const expansions = useGameStore((s) => s.game!.settings.expansions);
+  const screen = useGameScreenReady(expansions);
+  if (!screen.ready) {
+    return screen.error ? (
+      <div className="lazy-loading" role="alert">
+        Couldn&rsquo;t load this game ({screen.error}). Check the connection and reload the page.
+      </div>
+    ) : (
+      <LoadingScreen />
+    );
+  }
+  return <GameScreen />;
+}
+
+function GameScreen() {
   const game = useGameStore((s) => s.game!);
+  const rv = game.rivals ? ruleSetUi('rivals') : null;
+  const sf = game.starfarers || game.starfarersDuel ? ruleSetUi('starfarers') : null;
   const dialog = useGameStore((s) => s.dialog);
   const handoffPending = useGameStore((s) => s.handoffPending);
   const error = useGameStore((s) => s.error);
@@ -117,10 +138,11 @@ export function GameView() {
       <BoardAnimations />
 
       <main className="gameview-board">
-        <Board />
+        {rv ? <rv.RivalsBoard /> : sf ? <sf.StarfarersBoard /> : <Board />}
         <div className="gameview-dice-overlay">
           <GameClock />
-          <DiceDisplay />
+          {/* Rivals shows its production / event dice in the center row. */}
+          {!game.rivals && <DiceDisplay />}
           <TurnTimer />
         </div>
         <div className="gameview-topctrls">
@@ -142,6 +164,8 @@ export function GameView() {
           >
             ⌂
           </button>
+          {/* Rivals prints its costs on the cards and has no development cards. */}
+          {!game.rivals && (
           <div className="gameview-topctrl-pop">
             <button
               type="button"
@@ -156,10 +180,16 @@ export function GameView() {
             >
               💰
             </button>
-            {showCosts && <CostCheatsheet onClose={() => setShowCosts(false)} />}
+            {showCosts &&
+              (sf ? (
+                <sf.StarfarersCostSheet onClose={() => setShowCosts(false)} />
+              ) : (
+                <CostCheatsheet onClose={() => setShowCosts(false)} />
+              ))}
           </div>
-          {/* Explorers & Pirates has no development cards. */}
-          {!game.explorersPirates && (
+          )}
+          {/* Explorers & Pirates and Starfarers have no development cards. */}
+          {!game.explorersPirates && !game.rivals && !game.starfarers && !game.starfarersDuel && (
           <div className="gameview-topctrl-pop">
             <button
               type="button"
@@ -236,7 +266,7 @@ export function GameView() {
           place (it has its own buttons) and the strip grows to fit it: the
           board above shrinks a little but stays in full view. */}
       <section className={`gameview-bottom${composingTrade ? ' is-trading' : ''}`}>
-        <HandPanel />
+        {rv ? <rv.RivalsHandStrip /> : sf ? <sf.StarfarersHandStrip /> : <HandPanel />}
         {composingTrade ? (
           <div className="gameview-trade-compose">
             {tradeDialog}
@@ -262,8 +292,8 @@ export function GameView() {
           </button>
         </div>
         <SidePanelTabs showChat={isOnline} />
-        <OpponentPanel />
-        <BankPanel />
+        {rv ? <rv.RivalsPlayersPanel /> : sf ? <sf.StarfarersPlayersPanel /> : <OpponentPanel />}
+        {game.starfarers && sf ? <sf.StarfarersSupplyPanel /> : !rv && !sf && <BankPanel />}
       </aside>
 
       {error && (

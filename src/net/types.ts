@@ -46,6 +46,7 @@ export interface LobbyGame {
   // Optional so a lobby written by an older build still reads (normalized
   // to false).
   explorersPirates?: boolean;
+  explorersPiratesScenarioId?: string;
   variants: LobbyVariants;
 }
 

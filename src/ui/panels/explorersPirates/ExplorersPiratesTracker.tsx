@@ -1,18 +1,20 @@
 import type { EpMission, GameState, PlayerId } from '@/game/types';
 import { playerColorVar } from '@/ui/shared/playerColors';
 import {
+  activeEpMissions,
   bonusTileHolder,
+  epHasMission,
+  epScenarioOf,
   isExplorersPirates,
   missionVp,
   trackPosition,
 } from '@/game/modules/explorersPirates/state';
 import {
   EP_BONUS_TILE_NAMES,
-  EP_FISH_HAULS,
   EP_LAIR_CREWS,
-  EP_MISSIONS,
   EP_MISSION_NAMES,
   EP_TRACK_VP,
+  epFishHaulsFor,
 } from '@/game/modules/explorersPirates/constants';
 import {
   AbilityIcon,
@@ -42,24 +44,30 @@ export function ExplorersPiratesTracker({ game }: { game: GameState }) {
     .map((e) => epEventLine(game, e))
     .filter((l): l is NonNullable<typeof l> => l !== null);
   const pirateOwner = ep.pirate ? byId(ep.pirate.owner) : null;
+  const sc = epScenarioOf(game);
+  const missions = activeEpMissions(game);
+  const totalLairs = game.players.length >= 5 ? 8 : 6;
+  const maxHauls = epFishHaulsFor(game.players.length);
   return (
     <>
       <div className="scenario-panel-note">
-        Win: {game.settings.victoryPointsToWin} VP during your turn. Settlement 1, harbor settlement 2, plus your
-        mission tracks and bonus tiles.
+        <strong>{sc.name}</strong> · Win: {game.settings.victoryPointsToWin} VP during your turn. Settlement 1, harbor
+        settlement 2{missions.length > 0 ? ', plus your mission tracks and bonus tiles.' : '.'}
       </div>
 
-      <div className="scenario-panel-block">
-        <div className="scenario-panel-block-head">
-          <span>Missions</span>
-          <span className="scenario-panel-block-sum">
-            {game.playerOrder.map((pid) => `${byId(pid)?.name ?? pid} ${missionVp(game, pid)}`).join(' · ')} VP
-          </span>
+      {missions.length > 0 && (
+        <div className="scenario-panel-block">
+          <div className="scenario-panel-block-head">
+            <span>Missions</span>
+            <span className="scenario-panel-block-sum">
+              {game.playerOrder.map((pid) => `${byId(pid)?.name ?? pid} ${missionVp(game, pid)}`).join(' · ')} VP
+            </span>
+          </div>
+          {missions.map((m) => (
+            <MissionTrack key={m} game={game} mission={m} />
+          ))}
         </div>
-        {EP_MISSIONS.map((m) => (
-          <MissionTrack key={m} game={game} mission={m} />
-        ))}
-      </div>
+      )}
 
       <div className="scenario-panel-block">
         <div className="scenario-panel-block-head">
@@ -74,104 +82,112 @@ export function ExplorersPiratesTracker({ game }: { game: GameState }) {
         </div>
       </div>
 
-      <div className="scenario-panel-block">
-        <div className="scenario-panel-block-head">
-          <span>Pirate lairs</span>
-          <span className="scenario-panel-block-sum">
-            {ep.lairs.filter((l) => l.captured).length}/{ep.lairs.length} captured · 6 in all
-          </span>
+      {epHasMission(game, 'pirateLairs') && (
+        <div className="scenario-panel-block">
+          <div className="scenario-panel-block-head">
+            <span>Pirate lairs</span>
+            <span className="scenario-panel-block-sum">
+              {ep.lairs.filter((l) => l.captured).length}/{ep.lairs.length} captured · {totalLairs} in all
+            </span>
+          </div>
+          {ep.lairs.length === 0 ? (
+            <div className="scenario-panel-note">None found yet — they hide under gold fields.</div>
+          ) : (
+            <ul className="scenario-panel-chips">
+              {ep.lairs.map((l) => {
+                const pending = ep.pendingLairs.includes(l.hex);
+                return (
+                  <li key={l.hex} className={`scenario-panel-chip${l.captured ? ' is-claimed' : ''}`}>
+                    <LairIcon size={16} captured={l.captured} />
+                    <span className="scenario-panel-chip-name">
+                      {l.captured && !pending
+                        ? `Gold field ${game.board.hexes[l.hex]?.numberToken ?? ''}`
+                        : pending
+                          ? 'Captured — resolves this turn'
+                          : `Lair ${l.crews.length}/${EP_LAIR_CREWS}`}
+                    </span>
+                    <span className="scenario-panel-chip-type">
+                      <Dots game={game} players={l.crews} />
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-        {ep.lairs.length === 0 ? (
-          <div className="scenario-panel-note">None found yet — they hide under gold fields.</div>
-        ) : (
-          <ul className="scenario-panel-chips">
-            {ep.lairs.map((l) => {
-              const pending = ep.pendingLairs.includes(l.hex);
-              return (
-                <li key={l.hex} className={`scenario-panel-chip${l.captured ? ' is-claimed' : ''}`}>
-                  <LairIcon size={16} captured={l.captured} />
+      )}
+
+      {epHasMission(game, 'spice') && (
+        <div className="scenario-panel-block">
+          <div className="scenario-panel-block-head">
+            <span>Spice farms</span>
+            <span className="scenario-panel-block-sum">{ep.farms.length}/6 found</span>
+          </div>
+          {ep.farms.length === 0 ? (
+            <div className="scenario-panel-note">None found yet.</div>
+          ) : (
+            <ul className="scenario-panel-chips">
+              {ep.farms.map((f) => (
+                <li key={f.hex} className="scenario-panel-chip" title={abilityText(f.ability, f.pirateNumber)}>
+                  <AbilityIcon ability={f.ability} pirateNumber={f.pirateNumber} size={18} />
                   <span className="scenario-panel-chip-name">
-                    {l.captured && !pending
-                      ? `Gold field ${game.board.hexes[l.hex]?.numberToken ?? ''}`
-                      : pending
-                        ? 'Captured — resolves this turn'
-                        : `Lair ${l.crews.length}/${EP_LAIR_CREWS}`}
+                    {EP_ABILITY_LABEL[f.ability]}
+                    {f.pirateNumber ? ` (${f.pirateNumber})` : ''}
                   </span>
                   <span className="scenario-panel-chip-type">
-                    <Dots game={game} players={l.crews} />
+                    crews <Dots game={game} players={f.crews} /> · sacks left {f.sacks.length}
                   </span>
                 </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-
-      <div className="scenario-panel-block">
-        <div className="scenario-panel-block-head">
-          <span>Spice farms</span>
-          <span className="scenario-panel-block-sum">{ep.farms.length}/6 found</span>
-        </div>
-        {ep.farms.length === 0 ? (
-          <div className="scenario-panel-note">None found yet.</div>
-        ) : (
-          <ul className="scenario-panel-chips">
-            {ep.farms.map((f) => (
-              <li key={f.hex} className="scenario-panel-chip" title={abilityText(f.ability, f.pirateNumber)}>
-                <AbilityIcon ability={f.ability} pirateNumber={f.pirateNumber} size={18} />
-                <span className="scenario-panel-chip-name">
-                  {EP_ABILITY_LABEL[f.ability]}
-                  {f.pirateNumber ? ` (${f.pirateNumber})` : ''}
-                </span>
-                <span className="scenario-panel-chip-type">
-                  crews <Dots game={game} players={f.crews} /> · sacks left {f.sacks.length}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="scenario-panel-block">
-        <div className="scenario-panel-block-head">
-          <span>Fish</span>
-          <span className="scenario-panel-block-sum">
-            {ep.fishSupply}/{EP_FISH_HAULS} hauls in supply
-          </span>
-        </div>
-        {ep.shoals.length === 0 ? (
-          <div className="scenario-panel-note">No shoals found yet (parrot shoals 1-3, goose 4-6).</div>
-        ) : (
-          <div className="ep-tracker-shoals">
-            {[...ep.shoals]
-              .sort((a, b) => a.number - b.number)
-              .map((s) => (
-                <span key={s.hex} className={`ep-tracker-shoal${s.haul ? ' has-haul' : ''}`} title={s.haul ? 'A fish haul is waiting here' : 'No haul right now'}>
-                  <DieIcon n={s.number} size={14} />
-                  {s.haul ? '🐟' : ''}
-                </span>
               ))}
-          </div>
-        )}
-        <div className="scenario-panel-note">
-          Once a Movement phase, roll a die: a haul appears on the explored shoal with that number. Load it (it fills a
-          ship) and deliver it at the Council.
+            </ul>
+          )}
         </div>
-      </div>
+      )}
 
-      <div className="scenario-panel-block">
-        <div className="scenario-panel-block-head">
-          <span>Pirate ship</span>
-          <span className="scenario-panel-block-sum">{pirateOwner ? pirateOwner.name : 'not on the board'}</span>
+      {epHasMission(game, 'fish') && (
+        <div className="scenario-panel-block">
+          <div className="scenario-panel-block-head">
+            <span>Fish</span>
+            <span className="scenario-panel-block-sum">
+              {ep.fishSupply}/{maxHauls} hauls in supply
+            </span>
+          </div>
+          {ep.shoals.length === 0 ? (
+            <div className="scenario-panel-note">No shoals found yet (parrot shoals 1-3, goose 4-6).</div>
+          ) : (
+            <div className="ep-tracker-shoals">
+              {[...ep.shoals]
+                .sort((a, b) => a.number - b.number)
+                .map((s) => (
+                  <span key={s.hex} className={`ep-tracker-shoal${s.haul ? ' has-haul' : ''}`} title={s.haul ? 'A fish haul is waiting here' : 'No haul right now'}>
+                    <DieIcon n={s.number} size={14} />
+                    {s.haul ? '🐟' : ''}
+                  </span>
+                ))}
+            </div>
+          )}
+          <div className="scenario-panel-note">
+            Once a Movement phase, roll a die: a haul appears on the explored shoal with that number. Load it (it fills a
+            ship) and deliver it at the Council.
+          </div>
         </div>
-        <div className="scenario-panel-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {pirateOwner && <PirateShipIcon color={pirateOwner.color} size={20} />}
-          <span>
-            A 7 (after discards) or a successful chase puts your pirate ship on a sea hex: rob a ship owner there.
-            Other ships pay its owner 1 gold to sail onto, off or along its hex.
-          </span>
+      )}
+
+      {sc.hasPirate && (
+        <div className="scenario-panel-block">
+          <div className="scenario-panel-block-head">
+            <span>Pirate ship</span>
+            <span className="scenario-panel-block-sum">{pirateOwner ? pirateOwner.name : 'not on the board'}</span>
+          </div>
+          <div className="scenario-panel-note" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {pirateOwner && <PirateShipIcon color={pirateOwner.color} size={20} />}
+            <span>
+              A 7 (after discards) or a successful chase puts your pirate ship on a sea hex: rob a ship owner there.
+              Other ships pay its owner 1 gold to sail onto, off or along its hex.
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {last && last.length > 0 && (
         <div className="scenario-panel-note" style={{ fontStyle: 'normal' }}>

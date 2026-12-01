@@ -139,5 +139,6 @@ export type TradersBoardOverrides = Partial<
     | 'wateringHoles'
     | 'prepareLayout'
     | 'barbarianAttack'
+    | 'tradersBarbarians'
   >
 >;

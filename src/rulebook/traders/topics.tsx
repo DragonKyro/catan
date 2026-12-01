@@ -559,7 +559,7 @@ export const TRADERS_TOPICS: Topic[] = [
           goods between the <strong>quarry</strong>, the <strong>castle</strong>{' '}
           and the <strong>glassworks</strong>: every token you deliver is worth{' '}
           <strong>1 VP</strong> and pays gold. First to <strong>13 VP</strong> on
-          their turn wins. 3-4 players.
+          their turn wins. 3-6 players.
         </p>
         <ul>
           <li>
@@ -726,6 +726,15 @@ export const TRADERS_TOPICS: Topic[] = [
             a building can bring 3 to 5 barbarians — and 48 barbarians. Expelling starts at the
             5 next to the left castle and goes clockwise. Player 2 moves their knights and expels
             the barbarians at the end of their part too.
+          </li>
+          <li>
+            <strong>Traders &amp; Barbarians:</strong> a 37-hex island with three quarries, three
+            glassworks, the castle at the centre, two deserts and 28 land hexes with printed number
+            discs (two 2s and two 12s included — 2s and 12s are <em>not</em> re-rolled). Five of
+            the commodity hexes have six interior paths and no “X” markers. All quarries share one
+            18-token stack, and all glassworks share one; 12 more development cards make the deck
+            37 (the 5-6 rulebook doesn’t say which — this game assumes 6 Knight, 3 Road Building and
+            3 Swift Journey). Player 2 moves their wagon at the end of their part too.
           </li>
         </ul>
       </>

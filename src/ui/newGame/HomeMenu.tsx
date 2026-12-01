@@ -8,6 +8,7 @@ const OnlineMenu = lazy(() => import('./OnlineMenu').then((m) => ({ default: m.O
 const Rulebook = lazy(() => import('@/rulebook/Rulebook').then((m) => ({ default: m.Rulebook })));
 const MapBuilderScreen = lazy(() => import('@/ui/mapBuilder/MapBuilderScreen').then((m) => ({ default: m.MapBuilderScreen })));
 import { useReplayStore, parseReplay } from '@/store/replayStore';
+import { loadRuleSetsFor } from '@/game/ruleSets';
 import { useGameStore } from '@/store/gameStore';
 import { roomCodeFromUrl } from '@/net';
 import { MenuBadge, type MenuBadgeKind } from '@/ui/menu/MenuBadge';
@@ -39,8 +40,10 @@ export function HomeMenu() {
     setReplayError(null);
     file
       .text()
-      .then((text) => {
+      .then(async (text) => {
         const data = parseReplay(text);
+        // A Rivals / Starfarers replay needs its rules (src/game/ruleSets.ts).
+        await loadRuleSetsFor(data.initialState.settings);
         loadReplay(data);
       })
       .catch((err: Error) => {

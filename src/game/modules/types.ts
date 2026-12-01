@@ -5,6 +5,7 @@ import type {
   MoveRobberAction,
   PlayerId,
   HexId,
+  Resource,
 } from '../types';
 
 export type ActionHandler<A extends Action = Action> = (
@@ -18,6 +19,9 @@ export type ActionHandler<A extends Action = Action> = (
 // the right hook for variant rules that just narrow legality (e.g. T&B's
 // Friendly Robber, which forbids targeting a 2-VP-only hex).
 export interface ModuleValidators {
+  // Any action (checked first): narrows what may be played right now
+  // (Explorers & Pirates' Special Building Phase allows builds only).
+  action?: (state: GameState, action: Action) => string | null;
   moveRobber?: (state: GameState, action: MoveRobberAction) => string | null;
   // May the player moving the robber to `hexId` steal from `victimId`? A
   // non-null return takes the victim off the steal list (T&B Friendly
@@ -46,4 +50,9 @@ export interface RuleModule {
   // Derived state refreshed after every action, before the win check (T&B
   // Strongest Ports: who holds the tile).
   derive?: (state: GameState) => GameState;
+  // A rule set's own rate for trading `give` with the bank / supply
+  // (Starfarers: 3:1, Goods 2:1, friendship cards 2:1). The first active
+  // module that returns a number wins; undefined falls through to the
+  // harbors and the default rate (`getBankTradeRate`).
+  bankTradeRate?: (state: GameState, playerId: PlayerId, give: Resource) => number | undefined;
 }
