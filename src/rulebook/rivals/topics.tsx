@@ -1,4 +1,5 @@
 import type { Topic } from '../topics';
+import { RIVALS_SET_TOPICS } from './sets';
 
 // The Rivals for Catan (2020 4th Edition Rulebook), as this game plays it.
 
@@ -181,11 +182,23 @@ export const RIVALS_TOPICS: Topic[] = [
             Three-Field System, and the Plague event.
           </li>
           <li>
-            <strong>The Duel of the Princes</strong> (13 VP): the Basic Set and all three Theme Sets without their
-            half-moon cards, no face-up stack; the event deck has the 6 plain event cards and 6 of the 15 half-moon ones.
+            <strong>The Duel of the Princes</strong> (13 VP): the Basic Set and three Theme Sets without their
+            half-moon cards, one draw stack each, no face-up stack. Each player chooses a Theme Set (the starting player
+            first) and the third is drawn by lot from the others — or, as a game option, all three are drawn at random.
+            Any of the nine Theme Sets may be chosen: the base game&rsquo;s three and the six of Age of Darkness and Age
+            of Enlightenment. The event deck holds 12 cards: the Basic Set&rsquo;s Yule, Invention, Year of Plenty and
+            Traveling Merchant, each chosen set&rsquo;s own cards without a half moon (Era of Turmoil: Riots; Era of
+            Progress: Plague; Era of Intrigue: Good Neighbors, Religious Dispute; Era of Merchant Princes: Capricious
+            Sea, Fortunate Trade Voyage; Era of Barbarians: 2 Barbarian Attacks; Era of Explorers: Most Successful
+            Explorer, Friendship Between Peoples; Era of Sages: Famine, Council of the Sages; Era of Prosperity:
+            Insurrection, Taxation), filled up at random from the rest of these sets&rsquo; event cards. Yule
+            reassembles the same 12. With the Era of Explorers each player&rsquo;s sea area is 6 cards in 2 columns; with
+            the Era of Prosperity each player places a Public Feeling card.
           </li>
         </ul>
       </>
     ),
   },
+  // The expansions' Theme Sets (src/rulebook/rivals/sets/).
+  ...RIVALS_SET_TOPICS,
 ];

@@ -1,14 +1,19 @@
-import type { Action, RivalsChooseAction, RivalsPending, RivalsRegion, RivalsResource, RivalsSiteRef } from '@/game/types';
+import type { Action, RivalsChooseAction, RivalsPending, RivalsRegion, RivalsResource, RivalsThemeSet } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
-import { RIVALS_CARDS } from '@/game/modules/rivals/catalogue';
+import { RIVALS_CARDS, RIVALS_THEME_DRAW_CARDS } from '@/game/modules/rivals/catalogue';
+import { buildingsOf } from '@/game/modules/rivals/core';
+import { expandEntries } from '@/game/modules/rivals/init';
 import { isRivalsBuilding, placedCardsOf, rivalsResourcesOf } from '@/game/modules/rivals/state';
+import { aiDecision } from './sets';
 import { cardDef, firstLegal, type RivalsView } from './view';
 import { pickResources } from './plan';
-import { handValue, keepValue, opponentView, resWeight } from './value';
+import { handValue, keepValue, meanValue, opponentView, resWeight } from './value';
 
 // Answers to every decision the Rivals engine asks (`rivals.pending`):
 // resource picks, which card to lose, Feud / Traitor / Fraternal Feuds,
-// Sebastian, and the Theme Games' set-up (starting hand, regions).
+// Sebastian, the Theme Games' set-up (starting hand, regions), the Duel's
+// Theme Set choice, and — through the AI registry (./sets) — the
+// expansions' own decisions.
 
 function choose(v: RivalsView, fields: Omit<RivalsChooseAction, 'type' | 'playerId'>): RivalsChooseAction {
   return { type: 'rivalsChoose', playerId: v.me, ...fields };
@@ -45,10 +50,7 @@ function decisionCandidates(v: RivalsView, head: RivalsPending): RivalsChooseAct
     case 'feudSelect': {
       // Name their 3 most valuable buildings: they'll lose the least of those.
       const ov = opponentView(v);
-      const buildings = placedCardsOf(ov.p)
-        .filter((x) => isRivalsBuilding(x.def))
-        .map((x) => ({ settlementIndex: x.settlementIndex, slot: x.slot }) as RivalsSiteRef)
-        .sort((a, b) => keepValue(ov, b) - keepValue(ov, a));
+      const buildings = buildingsOf(ov.p).sort((a, b) => keepValue(ov, b) - keepValue(ov, a));
       return [choose(v, { sites: buildings.slice(0, 3) })];
     }
     case 'handPick': {
@@ -76,7 +78,25 @@ function decisionCandidates(v: RivalsView, head: RivalsPending): RivalsChooseAct
       return [arrangeRegions(v), choose(v, {})];
     case 'placeRegions':
       return [choose(v, { use: swapNewRegions(v, head.regionIndex) }), choose(v, { use: false })];
+    case 'duelSet':
+      return duelSetChoice(v, head.options);
+    case 'set':
+      // The expansions' decisions: their set's AI; else an empty answer.
+      return [...(aiDecision(v, head) ?? []), choose(v, {})];
   }
+}
+
+// The Duel of the Princes: the Theme Set whose (plain, no half moon) cards
+// are worth most to us, judged from the card lists alone.
+function duelSetChoice(v: RivalsView, options: readonly RivalsThemeSet[]): RivalsChooseAction[] {
+  const ranked = options
+    .map((set, i) => {
+      const entries = RIVALS_THEME_DRAW_CARDS[set as keyof typeof RIVALS_THEME_DRAW_CARDS] ?? [];
+      const cards = expandEntries(entries, { halfMoon: false, faceUp: true });
+      return { set, i, value: meanValue(cards.map((c) => handValue(v, c))) };
+    })
+    .sort((a, b) => b.value - a.value || a.i - b.i);
+  return ranked.map((r) => choose(v, { set: r.set }));
 }
 
 // A new settlement's 2 regions: put each beside a region of the same type in

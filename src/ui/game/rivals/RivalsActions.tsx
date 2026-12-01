@@ -3,7 +3,8 @@ import { RIVALS_CENTER_COSTS } from '@/game/modules/rivals/catalogue';
 import { canAffordRivals, isRivals, type RivalsGame } from '@/game/modules/rivals/state';
 import { Button } from '@/ui/shared/Button';
 import { sendRivals, useRivalsUi } from './rivalsUi';
-import { playStatus, tradeOffers } from './rivalsRules';
+import { locKey, openRoadSides, playStatus, removableSites, tradeOffers, usableCards } from './rivalsRules';
+import { rivalsSetUis } from './sets';
 import { canFinishTurn } from './RivalsEndOfTurn';
 import { costWords, pendingSummary } from './rivalsLabels';
 
@@ -90,6 +91,16 @@ function RollRow({ game, acting, open }: { game: RivalsGame; acting: PlayerId; o
           </div>
         );
       })}
+      {/* Placed cards used before the roll (the Era of Sages' Grove of Justice). */}
+      {usableCards(game, acting)
+        .filter((u) => !u.reason)
+        .map((u) => (
+          <div key={`${u.location.in ?? ''}${locKey(u.location)}`} className="actionbar-slot actionbar-slot-end">
+            <Button fullWidth title={`${u.def.name}: ${u.def.text}`} onClick={() => open({ kind: 'use', location: u.location })}>
+              <span className="rv-ability-label">⚙ {u.def.name}…</span>
+            </Button>
+          </div>
+        ))}
     </div>
   );
 }
@@ -100,8 +111,10 @@ function MainRow({ game, acting, open }: { game: RivalsGame; acting: PlayerId; o
   const roadWhy =
     r.roadsLeft <= 0
       ? 'No road cards left'
-      : p.roadLeft && p.roadRight
-        ? 'Both ends already have an open road'
+      : openRoadSides(game, acting).length === 0
+        ? p.roadLeft && p.roadRight
+          ? 'Both ends already have an open road'
+          : 'No end is open for another road'
         : !canAffordRivals(p, RIVALS_CENTER_COSTS.road)
           ? `Costs ${costWords(RIVALS_CENTER_COSTS.road)}`
           : null;
@@ -123,7 +136,9 @@ function MainRow({ game, acting, open }: { game: RivalsGame; acting: PlayerId; o
           : null;
   const offers = tradeOffers(game, acting);
   const theme = r.scenarioId !== 'introductory';
-  const hasPlaced = p.settlements.some((s) => Object.values(s.slots).some(Boolean));
+  const hasPlaced = removableSites(game, acting).length > 0;
+  // Placed cards with an ability ("1x during your turn: …").
+  const usable = usableCards(game, acting);
   return (
     <div className="actionbar">
       <Button
@@ -163,6 +178,17 @@ function MainRow({ game, acting, open }: { game: RivalsGame; acting: PlayerId; o
           ✕ Remove
         </Button>
       )}
+      {usable.map((u) => (
+        <Button
+          key={`${u.location.in ?? ''}${locKey(u.location)}`}
+          disabled={!!u.reason}
+          title={u.reason ?? `${u.def.name}: ${u.def.text}`}
+          onClick={() => open({ kind: 'use', location: u.location })}
+        >
+          <span className="rv-ability-label">⚙ {u.def.name}</span>
+        </Button>
+      ))}
+      {rivalsSetUis().map((ui) => (ui.actionBarExtras ? <ui.actionBarExtras key={ui.set} game={game} pid={acting} /> : null))}
       <div className={`actionbar-slot actionbar-slot-end${theme ? '' : ' rv-end-wide'}`}>
         <Button
           variant="primary"

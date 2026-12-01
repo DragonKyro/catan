@@ -7,6 +7,7 @@ export const RULE_SET_COLORS = {
   traders: '#e08a45',
   explorersPirates: '#2fc4a4',
   rivals: '#9c6ade',
+  starfarers: '#4e7cff',
 } as const;
 
 export const RULE_SETS: { name: string; color: string }[] = [
@@ -16,4 +17,5 @@ export const RULE_SETS: { name: string; color: string }[] = [
   { name: 'Traders & Barbarians', color: RULE_SET_COLORS.traders },
   { name: 'Explorers & Pirates', color: RULE_SET_COLORS.explorersPirates },
   { name: 'Rivals for Catan', color: RULE_SET_COLORS.rivals },
+  { name: 'Starfarers', color: RULE_SET_COLORS.starfarers },
 ];

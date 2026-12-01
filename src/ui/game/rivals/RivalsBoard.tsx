@@ -22,6 +22,7 @@ import { playStatus } from './rivalsRules';
 import { RivalsPrincipalityView } from './RivalsPrincipality';
 import { RivalsCardBack, RivalsCardFace, RvRes } from './RivalsCard';
 import { RivalsPrompt } from './RivalsPrompt';
+import { rivalsSetUis } from './sets';
 import { RV_EVENT_CARD_TEXT, RV_EVENT_DIE, eventCardName, pendingSummary, stackLabel } from './rivalsLabels';
 import './RivalsBoard.css';
 
@@ -154,6 +155,7 @@ function PlayerSection({
     >
       <PlayerHeader game={game} pid={pid} viewer={viewer} />
       <RivalsPrincipalityView owner={pid} p={game.rivals.principalities[pid]!} />
+      {rivalsSetUis().map((ui) => (ui.principalityExtras ? <ui.principalityExtras key={ui.set} game={game} owner={pid} viewer={viewer} /> : null))}
     </section>
   );
 }

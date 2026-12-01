@@ -38,6 +38,7 @@ import {
   roll,
   setHand,
   setRes,
+  withOnlyReadySets,
   type G,
 } from './testSupport';
 
@@ -134,7 +135,9 @@ describe('Rivals for Catan: set-up', () => {
   });
 
   it('The Duel of the Princes: 3 Basic + 3 Theme stacks without half-moon cards, no face-up stack, 6 plain + 6 half-moon event cards', () => {
+    const undo = withOnlyReadySets();
     const s = game('duelOfThePrinces', 4);
+    undo();
     expect(s.settings.victoryPointsToWin).toBe(13);
     expect(s.rivals.drawStacks.map((st) => st.set)).toEqual(['basic', 'basic', 'basic', 'eraOfGold', 'eraOfTurmoil', 'eraOfProgress']);
     expect(s.rivals.drawStacks.slice(0, 3).map((st) => st.cards.length)).toEqual([12, 12, 12]);
@@ -163,13 +166,19 @@ describe('Rivals for Catan: set-up', () => {
   });
 
   it('Yule is 4th from the bottom of every event deck, and drawing it rebuilds the deck', () => {
-    for (const sc of RIVALS_SCENARIO_LIST) {
-      for (const seed of [1, 2, 3, 4, 5]) {
-        const deck = game(sc.id, seed).rivals.eventDeck;
-        expect(deck[3], `${sc.id} seed ${seed}`).toBe('yule');
-        expect(deck.filter((c) => c === 'yule')).toHaveLength(1);
-        expect(buildRivalsEventDeck(sc.id, seed * 31)[0][3]).toBe('yule');
+    // (The Duel: with 3 sets ready, so the stacks are built at once.)
+    const undo = withOnlyReadySets();
+    try {
+      for (const sc of RIVALS_SCENARIO_LIST) {
+        for (const seed of [1, 2, 3, 4, 5]) {
+          const deck = game(sc.id, seed).rivals.eventDeck;
+          expect(deck[3], `${sc.id} seed ${seed}`).toBe('yule');
+          expect(deck.filter((c) => c === 'yule')).toHaveLength(1);
+          expect(buildRivalsEventDeck(sc.id, seed * 31)[0][3]).toBe('yule');
+        }
       }
+    } finally {
+      undo();
     }
     // Yule on top: a new deck, then the next card is drawn and resolved.
     const s = roll(inMain(game('introductory')), P0, 6, 'eventCard', 'yule');

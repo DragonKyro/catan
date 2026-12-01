@@ -782,6 +782,19 @@ export const useLogStore = create<LogStore>((set, get) => ({
         append.push({ id: stamp(), kind: 'seafarers', player: ev.playerId, text: ev.text });
       }
     }
+    if (after.starfarers?.lastEvents && after.starfarers.lastEvents.seq !== before.starfarers?.lastEvents?.seq) {
+      for (const ev of after.starfarers.lastEvents.events) {
+        append.push({ id: stamp(), kind: 'seafarers', player: ev.playerId, text: ev.text });
+      }
+    }
+    if (
+      after.starfarersDuel?.lastEvents &&
+      after.starfarersDuel.lastEvents.seq !== before.starfarersDuel?.lastEvents?.seq
+    ) {
+      for (const ev of after.starfarersDuel.lastEvents.events) {
+        append.push({ id: stamp(), kind: 'seafarers', player: ev.playerId, text: ev.text });
+      }
+    }
     // T&B Merchant Trains voting round + Catan Event Cards (same plain-text
     // entry shape as the Seafarers lines).
     for (const line of tradersLogLines(before, action, after)) {

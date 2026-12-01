@@ -398,6 +398,37 @@ button.rv-road {
   background: #efe0bd;
 }
 
+/* The expansions' card types: region expansions (one row out from their
+   region), road complements (on their road), metropolises (on their city),
+   marker cards (a strip under the principality), foreign cards. */
+.rv-site.is-filled.rv-region-expansion { border-color: #8a6a2a; background: #fff3cf; }
+.rv-site.is-filled.rv-kind-extraordinarySite { border-color: #8a6a2a; }
+.rv-site.is-filled.rv-kind-unitSage { border-color: #6a4f9a; }
+.rv-site.is-filled.rv-kind-marker { border-color: #7a7a7a; border-style: dotted; }
+.rv-road.has-complement { flex-direction: column; gap: 1px; }
+.rv-road-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.6rem;
+  line-height: 1.1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: #e3eef7;
+  border: 1px solid #5a8ab0;
+  color: var(--text);
+}
+.rv-node.is-metropolis { border-color: #b08a2a; box-shadow: inset 0 0 0 2px #e8c96a; }
+.rv-foreign { color: #8a2a2a; font-weight: 700; }
+.rv-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 4px;
+}
+.rv-markers .rv-site { min-width: 110px; }
+
 /* Cells a prompt lets you click, and the ones you picked. */
 .is-pickable {
   outline: 2.5px solid var(--accent);
@@ -972,4 +1003,18 @@ button.is-pickable:focus-visible {
   .gameview-dialog-overlay.rv-prompt-dock .dialog-dock {
     max-height: 100%;
   }
+}
+
+/* A placed card's ability button: long names (Manifesto of Humane Conduct)
+   take at most two lines, like the other buttons' icon + word, instead of
+   spilling over the next button; the button's title has the full name. */
+.rv-ability-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 0.85em;
+  line-height: 1.15;
 }

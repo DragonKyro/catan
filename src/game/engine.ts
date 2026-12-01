@@ -1,4 +1,5 @@
 import type { GameState, Action, PlayerId, MoveRobberAction, HexId } from './types';
+import { registerActiveModules } from './moduleLookup';
 import type { RuleModule } from './modules/types';
 import { baseModule } from './modules/base';
 import { seafarersModule } from './modules/seafarers';
@@ -8,6 +9,8 @@ import { explorersPiratesModule } from './modules/explorersPirates';
 import { EXPLORERS_PIRATES_EXPANSION_ID } from './modules/explorersPirates/constants';
 import { rivalsModule } from './modules/rivals';
 import { RIVALS_EXPANSION_ID } from './modules/rivals/catalogue';
+import { starfarersModule } from './modules/starfarers';
+import { STARFARERS_EXPANSION_ID } from './modules/starfarers/constants';
 import { SEAFARERS_EXPANSION_ID } from './modules/seafarers/constants';
 import { CITIES_AND_KNIGHTS_EXPANSION_ID } from './modules/citiesAndKnights/constants';
 import { TRADERS_EXPANSION_ID } from './modules/traders/constants';
@@ -37,6 +40,9 @@ export function getActiveModules(state: GameState): RuleModule[] {
     ...(state.settings.balancedDice ? [balancedDiceModule] : []),
     ...tradersVariantModules(state.settings),
   ];
+  if (state.settings.expansions.includes(STARFARERS_EXPANSION_ID)) {
+    out.push(starfarersModule);
+  }
   if (state.settings.expansions.includes(RIVALS_EXPANSION_ID)) {
     out.push(rivalsModule);
   }
@@ -55,6 +61,9 @@ export function getActiveModules(state: GameState): RuleModule[] {
   out.push(baseModule);
   return out;
 }
+
+// Low-level helpers (getBankTradeRate) read the modules through moduleLookup.ts.
+registerActiveModules(getActiveModules);
 
 export function applyAction(state: GameState, action: Action): GameState {
   if (state.phase === 'gameOver') {

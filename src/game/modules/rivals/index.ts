@@ -7,8 +7,11 @@ import type {
   RivalsChooseAction,
   RivalsEventDieFace,
   RivalsExchangeAction,
+  RivalsLocation,
   RivalsLogEvent,
+  RivalsMoveMarkerAction,
   RivalsPending,
+  RivalsPlacedCard,
   RivalsPlayCardAction,
   RivalsPrincipality,
   RivalsRegion,
@@ -16,12 +19,12 @@ import type {
   RivalsReplenishAction,
   RivalsResource,
   RivalsResourceReason,
-  RivalsSiteRef,
+  RivalsSetAction,
   RivalsThemeSet,
   RivalsTradeAction,
+  RivalsUseCardAction,
   RollDiceAction,
 } from '../../types';
-import { RIVALS_RESOURCES } from '../../types';
 import type { RuleModule } from '../types';
 import { currentPlayerId } from '../../helpers';
 import { rngInt, rollDie, shuffle } from '../../rng';
@@ -29,45 +32,79 @@ import { calculateVictoryPoints } from '../../scoring/points';
 import {
   RIVALS_CARDS,
   RIVALS_CENTER_COSTS,
+  RIVALS_EVENT_DEFS,
   RIVALS_EVENT_DIE_FACES,
   RIVALS_EVENT_DIE_LABEL,
   RIVALS_EVENT_NAMES,
-  rivalsStackLabel,
   RIVALS_EXPANSION_ID,
+  placementOf,
+  rivalsStackLabel,
   type RivalsCardDef,
 } from './catalogue';
-import { buildRivalsEventDeck } from './init';
+import { assembleRivalsEventDeck, buildRivalsEventDeck, completeRivalsDuelSetup } from './init';
 import {
+  attackStopped,
+  buildingsOf,
+  compact,
+  enqueue,
+  gainEach,
+  holds,
+  inTurnOrder,
+  namesOf,
+  popDecision,
+  putUnderStack,
+  resourceChoice,
+  sendPlacedCardAway,
+  stackName,
+  toDiscard,
+  transfer,
+} from './core';
+import {
+  brigandAttackOn,
   canAffordRivals,
+  cardAtLocation,
   commercePoints,
   countPrincipalityCard,
   effectiveCardCost,
   exchangePickCost,
   gainRivalsResource,
   handLimit,
-  hasPrincipalityCard,
-  heroCount,
   isRivals,
   isRivalsBuilding,
   isRivalsUnit,
-  largestRegionRoom,
-  legalSlotsForCard,
+  isSiteLocation,
+  legalLocationsForCard,
   opponentOf,
+  ownCards,
   patchPrincipality,
   patchRivals,
   payRivalsResources,
   placedCardsOf,
+  principalityCards,
   pushRivalsEvents,
   refreshRivalsAdvantages,
+  regionsBesideLocation,
+  rivalsCardQuery,
   rivalsResourcesOf,
+  rivalsThemeSetsInPlay,
+  sameLocation,
   skillPoints,
-  storageRoom,
   syncPlayerFromPrincipality,
-  tradeShipCount,
   type RivalsGame,
 } from './state';
+import {
+  abilityRules,
+  actionRules,
+  buildRules,
+  decisionRules,
+  eventRules,
+  rivalsFlowHooks,
+  setActionRules,
+} from './sets/rulesRegistry';
+import { RIVALS_SET_DATA } from './sets/registry';
 
-// The Rivals for Catan (2020 4th Edition Rulebook, `docs/catan rivals.pdf`).
+// The Rivals for Catan (2020 4th Edition Rulebook, `docs/catan rivals.pdf`;
+// the expansions' Theme Sets plug in through sets/registry.ts).
 //
 // Turn: roll (phase 'rollOrPlayKnight'; Brigitta / Reiner first), the Action
 // phase ('main'), then the end of the turn ('rivalsEndOfTurn': replenish
@@ -78,239 +115,36 @@ import {
 // (phase 'rivalsSetup'). The Introductory Game is won at the end of your
 // turn, the others as soon as you reach the target on your turn (the
 // engine's win check, via `hasWon`).
-
-const SLOTS = ['above', 'below', 'above2', 'below2'] as const;
-
-function stackName(state: RivalsGame): (id: string) => string {
-  return (id) => {
-    const st = state.rivals.drawStacks.find((x) => x.id === id);
-    return st ? rivalsStackLabel(st) : id;
-  };
-}
-
-function namesOf(list: readonly RivalsResource[]): string {
-  return list.length === 0 ? 'nothing' : list.join(', ');
-}
-
-// ---------------------------------------------------------------------------
-// Decision queue
-// ---------------------------------------------------------------------------
-
-// Add decisions (at the front when they follow from the one just answered)
-// and switch to the decision phase, remembering where play resumes.
-function enqueue(state: RivalsGame, items: RivalsPending[], front = false): RivalsGame {
-  if (items.length === 0) return state;
-  const inSetup = state.phase === 'rivalsSetup';
-  const resume =
-    state.rivals.resumePhase ??
-    (state.phase === 'rollOrPlayKnight' || state.phase === 'main' ? state.phase : 'main');
-  const next = patchRivals(state, (r) => ({
-    ...r,
-    pending: front ? [...items, ...r.pending] : [...r.pending, ...items],
-    resumePhase: resume,
-  }));
-  return inSetup ? next : { ...next, phase: 'rivalsDecision' };
-}
-
-// Drop the answered head; with nothing left, play resumes.
-function popDecision(state: RivalsGame): RivalsGame {
-  const rest = state.rivals.pending.slice(1);
-  if (rest.length > 0) return patchRivals(state, (r) => ({ ...r, pending: rest }));
-  const phase = state.rivals.resumePhase ?? 'main';
-  return patchRivals({ ...state, phase }, (r) => {
-    const { resumePhase: _done, ...rest2 } = r;
-    return { ...rest2, pending: [] };
-  });
-}
-
-// A resource choice, trimmed to what can actually be taken (and skipped
-// when nothing can).
-function resourceChoice(
-  state: RivalsGame,
-  playerId: PlayerId,
-  reason: RivalsResourceReason,
-  count: number,
-  opts: { min?: number; allowed?: RivalsResource[]; fromPlayer?: PlayerId; goldEach?: boolean } = {},
-): RivalsPending | null {
-  const me = state.rivals.principalities[playerId]!;
-  const allowed = opts.allowed ?? [...RIVALS_RESOURCES];
-  let max = count;
-  if (opts.fromPlayer) {
-    const theirs = rivalsResourcesOf(state.rivals.principalities[opts.fromPlayer]!);
-    const takeable = allowed.reduce((n, r) => n + Math.min(theirs[r], storageRoom(me, r)), 0);
-    max = Math.min(max, takeable);
-  } else if (opts.goldEach) {
-    max = Math.min(max, rivalsResourcesOf(me).gold);
-  }
-  if (allowed.every((r) => storageRoom(me, r) === 0)) max = 0;
-  if (max <= 0) return null;
-  return {
-    kind: 'resources',
-    playerId,
-    reason,
-    count: max,
-    min: Math.min(opts.min ?? max, max),
-    ...(opts.allowed ? { allowed: opts.allowed } : {}),
-    ...(opts.fromPlayer ? { fromPlayer: opts.fromPlayer } : {}),
-    ...(opts.goldEach ? { goldEach: true } : {}),
-  };
-}
-
-function compact<T>(list: Array<T | null | undefined>): T[] {
-  return list.filter((x): x is T => x !== null && x !== undefined);
-}
-
-// Active player first, then the opponent (both-player events).
-function inTurnOrder(state: RivalsGame): PlayerId[] {
-  const active = currentPlayerId(state);
-  return [active, opponentOf(state, active)];
-}
-
-// ---------------------------------------------------------------------------
-// Cards moving around
-// ---------------------------------------------------------------------------
-
-function firstStackWithSet(state: RivalsGame, set: RivalsThemeSet): string | undefined {
-  return state.rivals.drawStacks.find((st) => st.set === set)?.id;
-}
-
-// Put a card under a draw stack whose cards share its back (p. 16).
-function putUnderStack(state: RivalsGame, ref: RivalsCardRef, stackId?: string): RivalsGame {
-  const targetId = stackId ?? firstStackWithSet(state, ref.set) ?? state.rivals.drawStacks[0]!.id;
-  const target = state.rivals.drawStacks.find((st) => st.id === targetId);
-  if (!target) throw new Error(`No draw stack ${targetId}`);
-  if (target.set !== ref.set && state.rivals.drawStacks.some((st) => st.set === ref.set)) {
-    throw new Error('Put the card under a draw stack whose cards have the same back');
-  }
-  return patchRivals(state, (r) => ({
-    ...r,
-    drawStacks: r.drawStacks.map((st) => (st.id === targetId ? { ...st, cards: [...st.cards, ref.cardId] } : st)),
-  }));
-}
-
-function toDiscard(state: RivalsGame, ref: RivalsCardRef): RivalsGame {
-  return patchRivals(state, (r) => ({ ...r, discardPile: [...r.discardPile, ref] }));
-}
-
-// Take a card out of a principality (Town Hall: its Parish Hall stays).
-// It goes back to the face-up stack if it came from there, else under a
-// matching draw stack or onto the discard pile. Losing a card to an attack
-// or an event pays Irmgard's owner a resource of choice.
-function sendPlacedCardAway(
-  state: RivalsGame,
-  playerId: PlayerId,
-  site: RivalsSiteRef,
-  dest: 'stack' | 'discard',
-  byOpponentOrEvent: boolean,
-): RivalsGame {
-  const p = state.rivals.principalities[playerId]!;
-  const placed = p.settlements[site.settlementIndex]?.slots[site.slot];
-  if (!placed) throw new Error('No card at that building site');
-  let next = patchPrincipality(state, playerId, (pr) => ({
-    ...pr,
-    settlements: pr.settlements.map((s, idx) => {
-      if (idx !== site.settlementIndex) return s;
-      const slots = { ...s.slots };
-      // (The Parish Hall under a Town Hall is a Basic Set card.)
-      if (placed.underneath) slots[site.slot] = { cardId: placed.underneath, set: 'basic' };
-      else delete slots[site.slot];
-      return { ...s, slots };
-    }),
-  }));
-  const ref: RivalsCardRef = { cardId: placed.cardId, set: placed.set };
-  if (placed.fromFaceUp) next = patchRivals(next, (r) => ({ ...r, faceUpStack: [...r.faceUpStack, placed.cardId] }));
-  else if (dest === 'stack') next = putUnderStack(next, ref);
-  else next = toDiscard(next, ref);
-  next = refreshRivalsAdvantages(next);
-  if (byOpponentOrEvent && placed.cardId !== 'irmgard' && hasPrincipalityCard(next.rivals.principalities[playerId]!, 'irmgard')) {
-    const choice = resourceChoice(next, playerId, 'irmgard', 1);
-    if (choice) next = enqueue(next, [choice], true);
-  }
-  return next;
-}
-
-// Move resources from one player to the other (each one only if the
-// receiver can store it; it stays with the giver otherwise).
-function transfer(
-  state: RivalsGame,
-  fromId: PlayerId,
-  toId: PlayerId,
-  wanted: readonly RivalsResource[],
-): [RivalsGame, RivalsResource[]] {
-  let s = state;
-  const moved: RivalsResource[] = [];
-  for (const r of wanted) {
-    const fromP = s.rivals.principalities[fromId]!;
-    const toP = s.rivals.principalities[toId]!;
-    if (rivalsResourcesOf(fromP)[r] <= 0 || storageRoom(toP, r) <= 0) continue;
-    s = patchPrincipality(s, fromId, (pr) => payRivalsResources(pr, { [r]: 1 }));
-    s = patchPrincipality(s, toId, (pr) => gainRivalsResource(pr, r, 1)[0]);
-    moved.push(r);
-  }
-  return [s, moved];
-}
-
-function gainEach(state: RivalsGame, playerId: PlayerId, list: readonly RivalsResource[]): RivalsGame {
-  let s = state;
-  for (const r of list) s = patchPrincipality(s, playerId, (pr) => gainRivalsResource(pr, r, 1)[0]);
-  return s;
-}
-
-// The multiset `list` fits in `have`.
-function holds(have: Record<RivalsResource, number>, list: readonly RivalsResource[]): boolean {
-  const left = { ...have };
-  for (const r of list) {
-    if (left[r] <= 0) return false;
-    left[r] -= 1;
-  }
-  return true;
-}
+//
+// This file is the turn flow and the generic card mechanics (placement of
+// every card type, paying, removing, decisions); what each card does is in
+// its set's rules (sets/*/rules.ts), looked up by card id.
 
 // ---------------------------------------------------------------------------
 // Production and the event die
 // ---------------------------------------------------------------------------
 
 // Brigand Attack (p. 12): a player with more than 7 resources — not counting
-// the regions beside a Storehouse or the Gold Cache — loses all gold and wool
-// in their regions.
+// the regions beside a Storehouse (`brigandShelter`) or the resources on
+// cards (the Gold Cache) — loses all gold and wool in their regions (except
+// where a shelter also stops the theft).
 function resolveBrigandAttack(state: RivalsGame, events: RivalsLogEvent[]): RivalsGame {
   let next = state;
   for (const pid of state.playerOrder) {
-    const p = next.rivals.principalities[pid]!;
-    const protectedTop = new Set<number>();
-    const protectedBottom = new Set<number>();
-    p.settlements.forEach((s, i) => {
-      for (const slot of SLOTS) {
-        if (s.slots[slot]?.cardId !== 'storehouse') continue;
-        const set = slot === 'above' || slot === 'above2' ? protectedTop : protectedBottom;
-        set.add(i);
-        set.add(i + 1);
-      }
-    });
-    let counted = 0;
-    p.topRegions.forEach((reg, idx) => {
-      if (!protectedTop.has(idx)) counted += reg.stored;
-    });
-    p.bottomRegions.forEach((reg, idx) => {
-      if (!protectedBottom.has(idx)) counted += reg.stored;
-    });
-    if (counted <= 7) continue;
-    let lost = 0;
-    const clear = (regs: RivalsRegion[]) =>
-      regs.map((reg) => {
-        if ((reg.resource === 'gold' || reg.resource === 'sheep') && reg.stored > 0) {
-          lost += reg.stored;
-          return { ...reg, stored: 0 };
-        }
-        return reg;
-      });
-    next = patchPrincipality(next, pid, (pr) => ({
-      ...pr,
-      topRegions: clear(pr.topRegions),
-      bottomRegions: clear(pr.bottomRegions),
-    }));
+    const before = next.rivals.principalities[pid]!;
+    let [after, lost] = brigandAttackOn(before);
+    if (after === before) continue;
+    // A set may give part of it back (the Era of Prosperity's Mercenaries).
+    const hooks = rivalsFlowHooks('brigandLoss');
+    if (hooks.length > 0) {
+      for (const h of hooks) after = h(next, pid, before, after);
+      const gs = (p: RivalsPrincipality) => rivalsResourcesOf(p).gold + rivalsResourcesOf(p).sheep;
+      lost = gs(before) - gs(after);
+    }
+    next = patchPrincipality(next, pid, () => after);
     if (lost > 0) events.push({ kind: 'roll', playerId: pid, text: `Brigand Attack: lost ${lost} gold / wool` });
   }
+  for (const h of rivalsFlowHooks('afterBrigandAttack')) next = h(next, events);
   return next;
 }
 
@@ -318,227 +152,53 @@ function resolveBrigandAttack(state: RivalsGame, events: RivalsLogEvent[]): Riva
 function produceForPlayer(p: RivalsPrincipality, die: number): RivalsPrincipality {
   const boostTop = new Map<number, number>();
   const boostBottom = new Map<number, number>();
-  p.settlements.forEach((s, i) => {
-    for (const slot of SLOTS) {
-      const card = s.slots[slot];
-      const boost = card ? RIVALS_CARDS[card.cardId]?.boostResource : undefined;
-      if (!boost) continue;
-      const top = slot === 'above' || slot === 'above2';
-      const regs = top ? p.topRegions : p.bottomRegions;
-      const map = top ? boostTop : boostBottom;
-      for (const idx of [i, i + 1]) {
-        if (regs[idx]?.resource === boost) map.set(idx, (map.get(idx) ?? 0) + 1);
-      }
+  for (const x of ownCards(p)) {
+    const boost = x.def.boostResource;
+    if (!boost) continue;
+    for (const { row, index } of regionsBesideLocation(p, x.loc)) {
+      const regs = row === 'top' ? p.topRegions : p.bottomRegions;
+      const map = row === 'top' ? boostTop : boostBottom;
+      if (regs[index]?.resource === boost) map.set(index, (map.get(index) ?? 0) + 1);
     }
-  });
+  }
   const grow = (regs: RivalsRegion[], map: Map<number, number>) =>
     regs.map((reg, idx) => (reg.die === die ? { ...reg, stored: Math.min(3, reg.stored + 1 + (map.get(idx) ?? 0)) } : reg));
   return { ...p, topRegions: grow(p.topRegions, boostTop), bottomRegions: grow(p.bottomRegions, boostBottom) };
 }
 
-function resolveProduction(state: RivalsGame, die: number): RivalsGame {
+function resolveProduction(state: RivalsGame, die: number, events: RivalsLogEvent[]): RivalsGame {
   let next = state;
   for (const pid of state.playerOrder) next = patchPrincipality(next, pid, (p) => produceForPlayer(p, die));
-  // Marketplace: the number appears on more of your opponent's regions than
-  // yours → 1 resource of a type their matching regions produce.
-  const choices: RivalsPending[] = [];
-  for (const pid of inTurnOrder(next)) {
-    const me = next.rivals.principalities[pid]!;
-    if (!hasPrincipalityCard(me, 'marketplace')) continue;
-    const opp = next.rivals.principalities[opponentOf(next, pid)]!;
-    const mine = [...me.topRegions, ...me.bottomRegions].filter((r) => r.die === die).length;
-    const theirs = [...opp.topRegions, ...opp.bottomRegions].filter((r) => r.die === die);
-    if (theirs.length <= mine) continue;
-    const allowed = [...new Set(theirs.map((r) => r.resource))];
-    const c = resourceChoice(next, pid, 'marketplace', 1, { allowed });
-    if (c) choices.push(c);
-  }
-  return enqueue(next, choices);
+  for (const h of rivalsFlowHooks('afterProduction')) next = h(next, die, events);
+  return next;
 }
 
-function protectedByChapel(p: RivalsPrincipality, die: number | null): boolean {
-  if (die === null) return false;
-  return placedCardsOf(p).some((x) => x.def.riotsProtection?.includes(die));
-}
-
-function riotsUnits(p: RivalsPrincipality): RivalsSiteRef[] {
-  return placedCardsOf(p)
-    .filter((x) => isRivalsUnit(x.def) && ((x.def.strength ?? 0) > 0 || (x.def.commerce ?? 0) > 0))
-    .map((x) => ({ settlementIndex: x.settlementIndex, slot: x.slot }));
-}
-
-// Riots for one player (p. 25): 1 or 2 such units pay 1 gold, more pay 2;
-// whoever doesn't pay puts one of them under a matching draw stack.
-function riotsDecision(state: RivalsGame, pid: PlayerId): RivalsPending | null {
-  const p = state.rivals.principalities[pid]!;
-  if (protectedByChapel(p, state.rivals.productionDie)) return null;
-  const units = riotsUnits(p);
-  if (units.length === 0) return null;
-  const gold = units.length > 2 ? 2 : 1;
-  return {
-    kind: 'loseCard',
-    playerId: pid,
-    reason: 'riots',
-    options: units,
-    ...(rivalsResourcesOf(p).gold >= gold ? { payGold: gold } : {}),
-  };
-}
-
-// A Sebastian you can play now: not one drawn at the end of your last turn
-// (those wait until your next turn, p. 10).
-function holdsSebastian(state: RivalsGame, pid: PlayerId): boolean {
-  return state.rivals.principalities[pid]!.hand.some((c) => c.cardId === 'sebastian' && !c.fresh);
-}
-
-function buildingsOf(p: RivalsPrincipality): RivalsSiteRef[] {
-  return placedCardsOf(p)
-    .filter((x) => isRivalsBuilding(x.def))
-    .map((x) => ({ settlementIndex: x.settlementIndex, slot: x.slot }));
-}
-
-// Feud (p. 20): the Strength Advantage holder names 3 of the opponent's
-// buildings (all of them when there are 3 or fewer); the opponent loses one.
-function feudDecision(state: RivalsGame, holder: PlayerId, victimId: PlayerId): RivalsPending | null {
-  const buildings = buildingsOf(state.rivals.principalities[victimId]!);
-  if (buildings.length === 0) return null;
-  if (buildings.length <= 3) return { kind: 'loseCard', playerId: victimId, reason: 'feud', options: buildings };
-  return { kind: 'feudSelect', playerId: holder, victimId };
-}
-
-function fraternalFeudsDecision(state: RivalsGame, holder: PlayerId, victimId: PlayerId): RivalsPending | null {
-  if (state.rivals.principalities[victimId]!.hand.length === 0) return null;
-  return { kind: 'handPick', playerId: holder, victimId, reason: 'fraternalFeuds' };
+// A fresh event stack: the Duel's 12 cards again, or the scenario's.
+function rebuiltEventDeck(state: RivalsGame, rng: number): [string[], number] {
+  const sets = rivalsThemeSetsInPlay(state);
+  if (state.rivals.eventPool) return assembleRivalsEventDeck(state.rivals.eventPool, sets, rng);
+  return buildRivalsEventDeck(state.rivals.scenarioId, rng, sets);
 }
 
 function resolveEventCard(state: RivalsGame, rollerId: PlayerId, events: RivalsLogEvent[]): RivalsGame {
   let next = state;
   let deck = [...next.rivals.eventDeck];
   let rng = next.rngState;
-  if (deck.length === 0) [deck, rng] = buildRivalsEventDeck(next.rivals.scenarioId, rng);
+  if (deck.length === 0) [deck, rng] = rebuiltEventDeck(next, rng);
   let cardId = deck.pop()!;
   if (cardId === 'yule') {
     events.push({ kind: 'eventCard', playerId: rollerId, text: 'Event card: Yule — the event deck is rebuilt' });
-    [deck, rng] = buildRivalsEventDeck(next.rivals.scenarioId, rng);
+    [deck, rng] = rebuiltEventDeck(next, rng);
     cardId = deck.pop()!;
   }
-  // A resolved event card goes to the bottom of the deck.
-  deck.unshift(cardId);
+  // A resolved event card goes to the bottom of the deck (some under the top few).
+  const under = RIVALS_EVENT_DEFS[cardId]?.returnUnderTop;
+  if (under !== undefined) deck.splice(Math.max(0, deck.length - under), 0, cardId);
+  else deck.unshift(cardId);
   next = patchRivals({ ...next, rngState: rng }, (r) => ({ ...r, eventDeck: deck, lastEventCard: cardId }));
   events.push({ kind: 'eventCard', playerId: rollerId, text: `Event card: ${RIVALS_EVENT_NAMES[cardId] ?? cardId}` });
-
-  const order = inTurnOrder(next);
-  switch (cardId) {
-    case 'invention': {
-      // 1 resource of choice per building with a progress point, at most 2.
-      return enqueue(
-        next,
-        compact(
-          order.map((pid) => {
-            const n = placedCardsOf(next.rivals.principalities[pid]!).filter((x) => (x.def.progress ?? 0) > 0).length;
-            return n > 0 ? resourceChoice(next, pid, 'invention', Math.min(2, n)) : null;
-          }),
-        ),
-      );
-    }
-    case 'yearOfPlenty': {
-      for (const pid of next.playerOrder) {
-        next = patchPrincipality(next, pid, (p) => {
-          const top = new Map<number, number>();
-          const bottom = new Map<number, number>();
-          p.settlements.forEach((s, i) => {
-            for (const slot of SLOTS) {
-              const id = s.slots[slot]?.cardId;
-              if (id !== 'storehouse' && id !== 'abbey') continue;
-              const map = slot === 'above' || slot === 'above2' ? top : bottom;
-              map.set(i, (map.get(i) ?? 0) + 1);
-              map.set(i + 1, (map.get(i + 1) ?? 0) + 1);
-            }
-          });
-          const grow = (regs: RivalsRegion[], map: Map<number, number>) =>
-            regs.map((reg, idx) => ({ ...reg, stored: Math.min(3, reg.stored + (map.get(idx) ?? 0)) }));
-          return { ...p, topRegions: grow(p.topRegions, top), bottomRegions: grow(p.bottomRegions, bottom) };
-        });
-      }
-      return next;
-    }
-    case 'tradeShipsRace': {
-      const ships = Object.fromEntries(order.map((pid) => [pid, tradeShipCount(next.rivals.principalities[pid]!)]));
-      const best = Math.max(...Object.values(ships));
-      if (best <= 0) return next;
-      return enqueue(next, compact(order.filter((pid) => ships[pid] === best).map((pid) => resourceChoice(next, pid, 'tradeShipsRace', 1))));
-    }
-    case 'travelingMerchant':
-      return enqueue(
-        next,
-        compact(order.map((pid) => resourceChoice(next, pid, 'travelingMerchant', 2, { min: 0, goldEach: true }))),
-      );
-    case 'giftForThePrince': {
-      for (const pid of next.playerOrder) {
-        const n = placedCardsOf(next.rivals.principalities[pid]!).filter((x) => isRivalsUnit(x.def) && (x.def.strength ?? 0) >= 1).length;
-        if (n > 0) next = patchPrincipality(next, pid, (pr) => gainRivalsResource(pr, 'gold', n)[0]);
-      }
-      return next;
-    }
-    case 'feud':
-    case 'fraternalFeuds': {
-      const holder = next.rivals.strengthHolder;
-      if (!holder) return next;
-      const victimId = opponentOf(next, holder);
-      if (holdsSebastian(next, victimId)) {
-        return enqueue(next, [{ kind: 'sebastian', playerId: victimId, event: cardId }]);
-      }
-      const d = cardId === 'feud' ? feudDecision(next, holder, victimId) : fraternalFeudsDecision(next, holder, victimId);
-      return enqueue(next, compact([d]));
-    }
-    case 'riots':
-      return enqueue(
-        next,
-        compact(
-          order.map((pid) => {
-            const d = riotsDecision(next, pid);
-            if (!d) return null;
-            return holdsSebastian(next, pid) ? ({ kind: 'sebastian', playerId: pid, event: 'riots' } as const) : d;
-          }),
-        ),
-      );
-    case 'plague': {
-      // Every region bordering a city loses 1 (once, even beside 2 cities),
-      // except those bordering a city with a Bath House; each Pharmacy then
-      // pays 1 resource of choice.
-      const pharmacies: RivalsPending[] = [];
-      for (const pid of order) {
-        next = patchPrincipality(next, pid, (p) => {
-          const loseTop = new Set<number>();
-          const loseBottom = new Set<number>();
-          const safeTop = new Set<number>();
-          const safeBottom = new Set<number>();
-          p.settlements.forEach((s, i) => {
-            if (!s.isCity) return;
-            const bath = Object.values(s.slots).some((pl) => pl?.cardId === 'bathHouse');
-            for (const idx of [i, i + 1]) {
-              (bath ? safeTop : loseTop).add(idx);
-              (bath ? safeBottom : loseBottom).add(idx);
-            }
-          });
-          return {
-            ...p,
-            topRegions: p.topRegions.map((reg, idx) =>
-              loseTop.has(idx) && !safeTop.has(idx) ? { ...reg, stored: Math.max(0, reg.stored - 1) } : reg,
-            ),
-            bottomRegions: p.bottomRegions.map((reg, idx) =>
-              loseBottom.has(idx) && !safeBottom.has(idx) ? { ...reg, stored: Math.max(0, reg.stored - 1) } : reg,
-            ),
-          };
-        });
-        const n = countPrincipalityCard(next.rivals.principalities[pid]!, 'pharmacy');
-        const c = n > 0 ? resourceChoice(next, pid, 'pharmacy', n) : null;
-        if (c) pharmacies.push(c);
-      }
-      return enqueue(next, pharmacies);
-    }
-    default:
-      return next;
-  }
+  const rules = eventRules(cardId);
+  return rules ? rules.resolve(next, rollerId, events) : next;
 }
 
 function handleRivalsRollDice(state: GameState, action: RollDiceAction): GameState {
@@ -553,10 +213,10 @@ function handleRivalsRollDice(state: GameState, action: RollDiceAction): GameSta
   let faceIdx: number;
   [faceIdx, rng] = rngInt(rng, RIVALS_EVENT_DIE_FACES.length);
   const eventDie: RivalsEventDieFace = state.rivals.forcedCelebration ? 'celebration' : RIVALS_EVENT_DIE_FACES[faceIdx]!;
-  const reiner = !!state.rivals.forcedCelebration;
-  const events: RivalsLogEvent[] = [{ kind: 'roll', playerId: action.playerId, text: `rolled ${prodDie} · ${RIVALS_EVENT_DIE_LABEL[eventDie]}` }];
+  const events: RivalsLogEvent[] = [];
 
-  // Decisions raised below resume in the Action phase.
+  // Decisions raised below resume in the Action phase. (Reiner's
+  // `forcedCelebration` stays until the roll resolves: continueRivalsRoll.)
   let next: RivalsGame = patchRivals(
     {
       ...state,
@@ -565,60 +225,107 @@ function handleRivalsRollDice(state: GameState, action: RollDiceAction): GameSta
       hasRolledThisTurn: true,
       lastRoll: { dice: [prodDie, faceIdx + 1], total: prodDie, player: action.playerId },
     },
-    (r) => ({ ...r, productionDie: prodDie, eventDie, forcedProductionDie: undefined, forcedCelebration: undefined }),
+    (r) => ({ ...r, productionDie: prodDie, eventDie, forcedProductionDie: undefined }),
   );
+  // A set may set the event die's result (the Era of Sages' Grove of Justice).
+  for (const h of rivalsFlowHooks('eventDie')) next = h(next, action.playerId, events);
+  events.unshift({ kind: 'roll', playerId: action.playerId, text: `rolled ${prodDie} · ${RIVALS_EVENT_DIE_LABEL[next.rivals.eventDie ?? eventDie]}` });
+  return pushRivalsEvents(continueRivalsRoll(next, events), events);
+}
 
-  // The red Brigand Attack comes before production; black symbols after it.
-  if (eventDie === 'brigand') {
-    next = resolveBrigandAttack(next, events);
-    next = resolveProduction(next, prodDie);
-  } else {
-    next = resolveProduction(next, prodDie);
-    const order = inTurnOrder(next);
-    if (eventDie === 'trade') {
-      const holder = next.rivals.tradeHolder;
-      if (holder) {
-        const money = hasPrincipalityCard(next.rivals.principalities[holder]!, 'moneylender');
-        const c = resourceChoice(next, holder, money ? 'moneylender' : 'trade', money ? 2 : 1, {
-          fromPlayer: opponentOf(next, holder),
-          ...(money ? { min: 0 } : {}),
-        });
-        next = enqueue(next, compact([c]));
-      }
-    } else if (eventDie === 'celebration') {
-      // The most skill points take 1 resource of choice; on a tie both do.
-      // Reiner the Herald: the roller always gets 1 more.
-      const skill = Object.fromEntries(order.map((pid) => [pid, skillPoints(next.rivals.principalities[pid]!)]));
-      const best = Math.max(...Object.values(skill));
-      const winners = order.filter((pid) => skill[pid] === best);
-      next = enqueue(
-        next,
-        compact(
-          order.map((pid) => {
-            const n = (winners.includes(pid) ? 1 : 0) + (reiner && pid === action.playerId ? 1 : 0);
-            return n > 0 ? resourceChoice(next, pid, reiner && pid === action.playerId ? 'reiner' : 'celebration', n) : null;
-          }),
-        ),
-      );
-    } else if (eventDie === 'plentifulHarvest') {
-      for (const pid of next.playerOrder) {
-        const p = next.rivals.principalities[pid]!;
-        const gold = countPrincipalityCard(p, 'tollBridge') * 2 + countPrincipalityCard(p, 'pirateShip');
-        if (gold > 0) next = patchPrincipality(next, pid, (pr) => gainRivalsResource(pr, 'gold', gold)[0]);
-      }
-      next = enqueue(next, compact(order.map((pid) => resourceChoice(next, pid, 'plentifulHarvest', 1))));
-    } else if (eventDie === 'eventCard') {
-      next = resolveEventCard(next, action.playerId, events);
-    }
+// The rest of a roll once both dice are known (`rivals.productionDie` /
+// `eventDie`, rolled on the current player's turn): a set may first ask a
+// player something (`rollInterrupt`: Grove of Vigilance, Mercenaries — the
+// answer calls this again), then the red Brigand Attack before production,
+// the black symbols after it.
+export function continueRivalsRoll(state: RivalsGame, events: RivalsLogEvent[]): RivalsGame {
+  for (const h of rivalsFlowHooks('rollInterrupt')) {
+    const ask = h(state);
+    if (ask) return enqueue(state, [ask]);
   }
-  return pushRivalsEvents(next, events);
+  const rollerId = currentPlayerId(state);
+  const prodDie = state.rivals.productionDie ?? 1;
+  const eventDie = state.rivals.eventDie ?? 'eventCard';
+  const reiner = !!state.rivals.forcedCelebration && eventDie === 'celebration';
+  let next = state.rivals.forcedCelebration ? patchRivals(state, (r) => ({ ...r, forcedCelebration: undefined })) : state;
+  if (eventDie === 'brigand') {
+    next = resolveRivalsEventSymbol(next, 'brigand', rollerId, events);
+    next = resolveProduction(next, prodDie, events);
+  } else {
+    next = resolveProduction(next, prodDie, events);
+    next = resolveRivalsEventSymbol(next, eventDie, rollerId, events, reiner);
+  }
+  return next;
+}
+
+// A Brigand Attack a card brings about rather than the roll (the Court
+// Astrologer, the Forgotten Tribe's event die): a set may ask first
+// (`brigandAsk`: the Mercenaries' star), and the last answer resolves it.
+export function rivalsCardBrigandAttack(state: RivalsGame, causedBy: PlayerId, events: RivalsLogEvent[]): RivalsGame {
+  for (const h of rivalsFlowHooks('brigandAsk')) {
+    const asks = h(state, causedBy);
+    if (asks.length > 0) return enqueue(state, asks);
+  }
+  return resolveRivalsEventSymbol(state, 'brigand', causedBy, events);
+}
+
+// What the event die's symbol does (after production; the Brigand Attack
+// before it) — also rolled on its own by a card (the Era of Explorers'
+// Island of the Forgotten Tribe). `reiner`: Reiner the Herald's Celebration.
+export function resolveRivalsEventSymbol(
+  state: RivalsGame,
+  eventDie: RivalsEventDieFace,
+  rollerId: PlayerId,
+  events: RivalsLogEvent[],
+  reiner = false,
+): RivalsGame {
+  if (eventDie === 'brigand') return resolveBrigandAttack(state, events);
+  let next = state;
+  const order = inTurnOrder(next);
+  if (eventDie === 'trade') {
+    const holder = next.rivals.tradeHolder;
+    if (holder) {
+      // A set may replace the plain choice (Moneylender: up to 2).
+      let c: RivalsPending | null | undefined;
+      for (const h of rivalsFlowHooks('tradeEvent')) {
+        c = h(next, holder);
+        if (c !== undefined) break;
+      }
+      if (c === undefined) c = resourceChoice(next, holder, 'trade', 1, { fromPlayer: opponentOf(next, holder) });
+      next = enqueue(next, compact([c]));
+    }
+  } else if (eventDie === 'celebration') {
+    // The most skill points take 1 resource of choice; on a tie both do.
+    // Reiner the Herald: the roller always gets 1 more.
+    const skill = Object.fromEntries(order.map((pid) => [pid, skillPoints(next.rivals.principalities[pid]!)]));
+    const best = Math.max(...Object.values(skill));
+    const winners = order.filter((pid) => skill[pid] === best);
+    next = enqueue(
+      next,
+      compact(
+        order.map((pid) => {
+          const n = (winners.includes(pid) ? 1 : 0) + (reiner && pid === rollerId ? 1 : 0);
+          return n > 0 ? resourceChoice(next, pid, reiner && pid === rollerId ? 'reiner' : 'celebration', n) : null;
+        }),
+      ),
+    );
+  } else if (eventDie === 'plentifulHarvest') {
+    for (const pid of next.playerOrder) {
+      const gold = ownCards(next.rivals.principalities[pid]!).reduce((n, x) => n + (x.def.plentifulHarvestGold ?? 0), 0);
+      if (gold > 0) next = patchPrincipality(next, pid, (pr) => gainRivalsResource(pr, 'gold', gold)[0]);
+    }
+    next = enqueue(next, compact(order.map((pid) => resourceChoice(next, pid, 'plentifulHarvest', 1))));
+  } else if (eventDie === 'eventCard') {
+    next = resolveEventCard(next, rollerId, events);
+  }
+  return next;
 }
 
 // ---------------------------------------------------------------------------
 // Answering a decision
 // ---------------------------------------------------------------------------
 
-const REASON_LABEL: Record<RivalsResourceReason, string> = {
+const REASON_LABEL: Record<Exclude<RivalsResourceReason, 'card'>, string> = {
   trade: 'Trade',
   moneylender: 'Moneylender',
   celebration: 'Celebration',
@@ -632,9 +339,22 @@ const REASON_LABEL: Record<RivalsResourceReason, string> = {
   marketplace: 'Marketplace',
 };
 
-function sameSite(a: RivalsSiteRef, b: RivalsSiteRef): boolean {
-  return a.settlementIndex === b.settlementIndex && a.slot === b.slot;
+// A card or event card's name (for a decision with reason 'card').
+export function rivalsCardOrEventName(id: string | undefined): string {
+  if (!id) return 'Card';
+  return RIVALS_CARDS[id]?.name ?? RIVALS_EVENT_NAMES[id] ?? id;
 }
+
+function reasonLabel(reason: RivalsResourceReason, cardId?: string): string {
+  return reason === 'card' ? rivalsCardOrEventName(cardId) : REASON_LABEL[reason];
+}
+
+// The principality a location is in: its `in`, else the default.
+function hostOf(loc: RivalsLocation, fallback: PlayerId): PlayerId {
+  return loc.in ?? fallback;
+}
+
+const SET_FULL_NAME = (id: RivalsThemeSet): string => RIVALS_SET_DATA[id].fullName;
 
 function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameState {
   if (!isRivals(state)) throw new Error('Not a Rivals for Catan game');
@@ -667,7 +387,7 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
         }
         next = gainEach(next, pid, picks);
       }
-      events.push({ kind: 'choice', playerId: pid, text: `${REASON_LABEL[head.reason]}: took ${namesOf(picks)}` });
+      events.push({ kind: 'choice', playerId: pid, text: `${reasonLabel(head.reason, head.cardId)}: took ${namesOf(picks)}` });
       break;
     }
     case 'loseCard': {
@@ -679,11 +399,19 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
         break;
       }
       const site = action.site;
-      if (!site || !head.options.some((o) => sameSite(o, site))) throw new Error('Pick one of the offered cards');
-      const name = RIVALS_CARDS[next.rivals.principalities[pid]!.settlements[site.settlementIndex]!.slots[site.slot]!.cardId]?.name;
+      if (!site || !head.options.some((o) => sameLocation(o, site) && hostOf(o, pid) === hostOf(site, pid))) {
+        throw new Error('Pick one of the offered cards');
+      }
+      const hostId = hostOf(site, pid);
+      const placed = cardAtLocation(next.rivals.principalities[hostId]!, site);
+      const name = placed ? RIVALS_CARDS[placed.cardId]?.name : undefined;
       next = popDecision(next);
-      next = sendPlacedCardAway(next, pid, site, head.toDiscard ? 'discard' : 'stack', true);
-      events.push({ kind: 'choice', playerId: pid, text: `lost ${name ?? 'a card'} (${head.reason})` });
+      next = sendPlacedCardAway(next, hostId, site, head.toDiscard ? 'discard' : 'stack', true);
+      events.push({
+        kind: 'choice',
+        playerId: pid,
+        text: `lost ${name ?? 'a card'} (${head.reason === 'card' ? rivalsCardOrEventName(head.cardId) : head.reason})`,
+      });
       break;
     }
     case 'feudSelect': {
@@ -691,8 +419,8 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
       const all = buildingsOf(victim);
       const sites = action.sites ?? [];
       const want = Math.min(3, all.length);
-      const distinct = sites.filter((s, i) => sites.findIndex((t) => sameSite(s, t)) === i);
-      if (distinct.length !== want || !distinct.every((s) => all.some((b) => sameSite(b, s)))) {
+      const distinct = sites.filter((s, i) => sites.findIndex((t) => sameLocation(s, t)) === i);
+      if (distinct.length !== want || !distinct.every((s) => all.some((b) => sameLocation(b, s)))) {
         throw new Error(`Name ${want} of your opponent's buildings`);
       }
       next = popDecision(next);
@@ -712,6 +440,7 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
           next = patchPrincipality(next, head.victimId, (pr) => ({ ...pr, hand: pr.hand.filter((_, i) => i !== idx[0]) }));
           next = patchPrincipality(next, pid, (pr) => ({ ...pr, hand: [...pr.hand, card] }));
           events.push({ kind: 'choice', playerId: pid, text: 'Traitor: took a card' });
+          for (const h of rivalsFlowHooks('afterHandLoss')) next = h(next, head.victimId, 1, events);
         } else {
           events.push({ kind: 'choice', playerId: pid, text: 'Traitor: took no card' });
         }
@@ -733,30 +462,7 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
         next = patchRivals(next, (r) => ({ ...r, skipReplenishFor: head.victimId }));
       }
       events.push({ kind: 'choice', playerId: pid, text: `Fraternal Feuds: put ${want} of the opponent's cards under ${stacks.map(stackName(next)).join(' / ')}` });
-      break;
-    }
-    case 'sebastian': {
-      next = popDecision(next);
-      if (action.use) {
-        const hand = next.rivals.principalities[pid]!.hand;
-        const i = hand.findIndex((c) => c.cardId === 'sebastian' && !c.fresh);
-        if (i < 0) throw new Error('You do not hold Sebastian');
-        const card = hand[i]!;
-        next = patchPrincipality(next, pid, (pr) => ({ ...pr, hand: pr.hand.filter((_, k) => k !== i) }));
-        next = toDiscard(next, card);
-        events.push({ kind: 'choice', playerId: pid, text: `played Sebastian: ${RIVALS_EVENT_NAMES[head.event]} does not apply` });
-        break;
-      }
-      const holder = next.rivals.strengthHolder;
-      const d =
-        head.event === 'riots'
-          ? riotsDecision(next, pid)
-          : holder && holder !== pid
-            ? head.event === 'feud'
-              ? feudDecision(next, holder, pid)
-              : fraternalFeudsDecision(next, holder, pid)
-            : null;
-      next = enqueue(next, compact([d]), true);
+      for (const h of rivalsFlowHooks('afterHandLoss')) next = h(next, head.victimId, want, events);
       break;
     }
     case 'startingHand': {
@@ -811,6 +517,43 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
       }
       break;
     }
+    case 'duelSet': {
+      // The Duel of the Princes: each player chooses a Theme Set (the
+      // starting player first); the third is drawn by lot from the rest.
+      const set = action.set;
+      if (!set || !head.options.includes(set)) throw new Error('Choose one of the offered Theme Sets');
+      next = popDecision(next);
+      const chosen: RivalsThemeSet[] = [...(next.rivals.themeSets ?? []), set];
+      events.push({ kind: 'choice', playerId: pid, text: `chose ${SET_FULL_NAME(set)}` });
+      const rest = head.options.filter((s) => s !== set);
+      if (chosen.length < 2) {
+        next = patchRivals(next, (r) => ({ ...r, themeSets: chosen }));
+        next = enqueue(next, [{ kind: 'duelSet', playerId: opponentOf(next, pid), options: rest }], true);
+        break;
+      }
+      let rng = next.rngState;
+      let third: RivalsThemeSet | undefined;
+      if (rest.length > 0) {
+        let i: number;
+        [i, rng] = rngInt(rng, rest.length);
+        third = rest[i];
+      }
+      const sets = third ? [...chosen, third] : chosen;
+      if (third) events.push({ kind: 'choice', playerId: pid, text: `${SET_FULL_NAME(third)} was drawn by lot` });
+      const order = next.playerOrder as [PlayerId, PlayerId];
+      let r = next.rivals;
+      [r, rng] = completeRivalsDuelSetup(r, order, rng, sets);
+      next = { ...next, rngState: rng, rivals: r };
+      break;
+    }
+    default: {
+      // A set's own decision (Sebastian, or a `{ kind: 'set' }` handler).
+      const key = head.kind === 'set' ? head.handler : head.kind;
+      const rules = decisionRules(key);
+      if (!rules) throw new Error(`No rules answer the decision "${key}"`);
+      next = rules.answer(next, head, action, events);
+      break;
+    }
   }
   return pushRivalsEvents(next, events);
 }
@@ -822,6 +565,28 @@ function handleRivalsChoose(state: GameState, action: RivalsChooseAction): GameS
 function assertActionPhase(state: RivalsGame, playerId: PlayerId): void {
   if (state.phase !== 'main') throw new Error('Do that in your Action phase');
   if (playerId !== currentPlayerId(state)) throw new Error('Not your turn');
+}
+
+// Why a road / settlement / city can't be built there under the sets'
+// rules (the Era of Explorers: nothing on the Explorer Harbor's side), or
+// null — the UI asks this too.
+export function rivalsCenterBuildIssue(
+  state: RivalsGame,
+  playerId: PlayerId,
+  build: { kind: 'road' | 'settlement' | 'city'; side?: 'left' | 'right'; settlementIndex?: number },
+): string | null {
+  for (const h of rivalsFlowHooks('centerBuildIssue')) {
+    const why = h(state, playerId, build);
+    if (why) return why;
+  }
+  return null;
+}
+
+function afterCenterBuild(state: RivalsGame, pid: PlayerId, kind: 'road' | 'settlement' | 'city', idx: number | undefined, text: string): RivalsGame {
+  let next = state;
+  const events: RivalsLogEvent[] = [{ kind: 'buildCenter', playerId: pid, text }];
+  for (const h of rivalsFlowHooks('afterCenterBuild')) next = h(next, pid, kind, idx, events);
+  return pushRivalsEvents(next, events);
 }
 
 function handleRivalsBuildCenter(state: GameState, action: RivalsBuildCenterAction): GameState {
@@ -836,6 +601,8 @@ function handleRivalsBuildCenter(state: GameState, action: RivalsBuildCenterActi
     if (next.rivals.roadsLeft <= 0) throw new Error('No road cards left');
     const side = action.side ?? (!p.roadRight ? 'right' : 'left');
     if ((side === 'left' && p.roadLeft) || (side === 'right' && p.roadRight)) throw new Error(`There is already a road on the ${side}`);
+    const why = rivalsCenterBuildIssue(next, action.playerId, { kind: 'road', side });
+    if (why) throw new Error(why);
     const paid = payRivalsResources(p, cost);
     next = patchPrincipality(next, action.playerId, () => ({
       ...paid,
@@ -843,7 +610,7 @@ function handleRivalsBuildCenter(state: GameState, action: RivalsBuildCenterActi
       roadRight: side === 'right' ? true : paid.roadRight,
     }));
     next = patchRivals(next, (r) => ({ ...r, roadsLeft: r.roadsLeft - 1 }));
-    return pushRivalsEvents(next, [{ kind: 'buildCenter', playerId: action.playerId, text: 'built a road' }]);
+    return afterCenterBuild(next, action.playerId, 'road', undefined, 'built a road');
   }
 
   if (action.kind === 'settlement') {
@@ -852,6 +619,8 @@ function handleRivalsBuildCenter(state: GameState, action: RivalsBuildCenterActi
     if (!side || (side === 'left' && !p.roadLeft) || (side === 'right' && !p.roadRight)) {
       throw new Error('A settlement goes at the open end of a road');
     }
+    const why = rivalsCenterBuildIssue(next, action.playerId, { kind: 'settlement', side });
+    if (why) throw new Error(why);
     let deck = [...next.rivals.regionDeck];
     let rng = next.rngState;
     let hand = [...p.hand];
@@ -887,23 +656,29 @@ function handleRivalsBuildCenter(state: GameState, action: RivalsBuildCenterActi
             roadRight: false,
           }
         : {
-            // Building to the left shifts every site index by one.
+            // Building to the left shifts every site index (and road position) by one.
             ...paid,
             settlements: [node, ...paid.settlements],
             topRegions: [newTop, ...paid.topRegions],
             bottomRegions: [newBot, ...paid.bottomRegions],
             roadLeft: false,
+            ...(paid.roadCards
+              ? { roadCards: Object.fromEntries(Object.entries(paid.roadCards).map(([k, c]) => [Number(k) + 1, c])) }
+              : {}),
+            ...(paid.markers
+              ? { markers: paid.markers.map((m) => (m.index !== undefined ? { ...m, index: m.index + 1 } : m)) }
+              : {}),
           },
     );
     next = patchRivals(next, (r) => ({ ...r, settlementsLeft: r.settlementsLeft - 1, regionDeck: deck }));
     // The drawn regions are face up: the player decides which goes above
     // and which below (p. 8). A Scout's picks are placed as chosen; two
     // regions of the same type would play the same either way.
+    const regionIndex = side === 'right' ? n + 1 : 0;
     if (!action.scoutPicks && picked[0]!.resource !== picked[1]!.resource) {
-      const regionIndex = side === 'right' ? n + 1 : 0;
       next = enqueue(next, [{ kind: 'placeRegions', playerId: action.playerId, regionIndex }]);
     }
-    return pushRivalsEvents(next, [{ kind: 'buildCenter', playerId: action.playerId, text: 'built a settlement (+1 VP)' }]);
+    return afterCenterBuild(next, action.playerId, 'settlement', side === 'right' ? n : 0, 'built a settlement (+1 VP)');
   }
 
   if (next.rivals.citiesLeft <= 0) throw new Error('No city cards left');
@@ -915,29 +690,43 @@ function handleRivalsBuildCenter(state: GameState, action: RivalsBuildCenterActi
     settlements: paid.settlements.map((s, i) => (i === idx ? { ...s, isCity: true } : s)),
   }));
   next = patchRivals(next, (r) => ({ ...r, citiesLeft: r.citiesLeft - 1 }));
-  return pushRivalsEvents(next, [{ kind: 'buildCenter', playerId: action.playerId, text: 'built a city (+1 VP)' }]);
+  return afterCenterBuild(next, action.playerId, 'city', idx, 'built a city (+1 VP)');
 }
 
-// Lookout Tower (1-2) / Heinrich the Sentinel (3-5) against Archer, Arsonist
-// and Traitor: one die roll for both.
-function attackBlockedByDefense(state: RivalsGame, victimId: PlayerId): [RivalsGame, boolean] {
-  const victim = state.rivals.principalities[victimId]!;
-  const tower = hasPrincipalityCard(victim, 'lookoutTower');
-  const heinrich = hasPrincipalityCard(victim, 'heinrich');
-  if (!tower && !heinrich) return [state, false];
-  const [die, rng] = rollDie(state.rngState);
-  return [{ ...state, rngState: rng }, (tower && die <= 2) || (heinrich && die >= 3 && die <= 5)];
+// The sets' `cardCost` hooks on a card's price (Michael the Master Builder,
+// the Master of the Brotherhood): the price, and the state paying it leaves.
+function withCardCostHooks(
+  state: RivalsGame,
+  playerId: PlayerId,
+  def: RivalsCardDef,
+  cost: Partial<Record<RivalsResource, number>>,
+): [RivalsGame, Partial<Record<RivalsResource, number>>] {
+  let next = state;
+  let c = cost;
+  for (const h of rivalsFlowHooks('cardCost')) [next, c] = h(next, playerId, def, c);
+  return [next, c];
+}
+
+// What playing / building `def` costs `playerId` now: the printed cost, a
+// discount (`discountResource` = the one saved), and the sets' price
+// changes — what the UI shows and the AI plans with.
+export function rivalsCardCost(
+  state: RivalsGame,
+  playerId: PlayerId,
+  def: RivalsCardDef,
+  discountResource?: RivalsResource,
+): Partial<Record<RivalsResource, number>> {
+  const p = state.rivals.principalities[playerId]!;
+  const base = def.kind === 'action' ? { ...def.cost } : effectiveCardCost(p, def, discountResource);
+  return withCardCostHooks(state, playerId, def, base)[1];
 }
 
 // Why `def` can't be played right now (requirements on you and your
-// opponent, p. 16), or null.
+// opponent, p. 16), or null: the card's `requires…` fields, then its set's
+// rules, then every set's `cardRequirement` hook.
 export function rivalsRequirementIssue(state: RivalsGame, playerId: PlayerId, def: RivalsCardDef): string | null {
   const p = state.rivals.principalities[playerId]!;
-  const oppId = opponentOf(state, playerId);
-  const opp = state.rivals.principalities[oppId]!;
-  const oppRes = rivalsResourcesOf(opp);
-  const oppTotal = RIVALS_RESOURCES.reduce((s, r) => s + oppRes[r], 0);
-  if (def.requiresBuilding && !def.requiresBuilding.some((b) => hasPrincipalityCard(p, b))) {
+  if (def.requiresBuilding && !def.requiresBuilding.some((b) => countPrincipalityCard(p, b) > 0)) {
     return `Requires ${def.requiresBuilding.map((b) => RIVALS_CARDS[b]?.name ?? b).join(' or ')}`;
   }
   if (def.requiresStrengthAdvantage && state.rivals.strengthHolder !== playerId) return 'Requires the Strength Advantage';
@@ -947,62 +736,65 @@ export function rivalsRequirementIssue(state: RivalsGame, playerId: PlayerId, de
   if (def.requiresProgressPoints && placedCardsOf(p).reduce((n, x) => n + (x.def.progress ?? 0), 0) < def.requiresProgressPoints) {
     return `Requires ${def.requiresProgressPoints} progress points`;
   }
-  if (def.requiresHero && !placedCardsOf(p).some((x) => x.def.kind === 'unitHero' && (x.def.strength ?? 0) >= 1)) {
+  if (def.requiresHero && !ownCards(p).some((x) => x.def.kind === 'unitHero' && (x.def.strength ?? 0) >= 1)) {
     return 'Requires a hero with at least 1 strength point';
   }
-  const myVp = calculateVictoryPoints(state, playerId, true);
-  const oppVp = calculateVictoryPoints(state, oppId, true);
-  switch (def.id) {
-    case 'scout':
-      return 'Play the Scout when you build a settlement';
-    case 'sebastian':
-      return 'Play Sebastian when Riots, Feud or Fraternal Feuds is revealed';
-    case 'brigitta':
-    case 'reiner':
-      return state.phase === 'rollOrPlayKnight' ? null : 'Play this card before rolling the dice';
-    case 'goldsmith':
-      return rivalsResourcesOf(p).gold >= 3 ? null : 'Requires 3 gold';
-    case 'merchantCaravan':
-      return RIVALS_RESOURCES.reduce((s, r) => s + rivalsResourcesOf(p)[r], 0) >= 2 ? null : 'Requires 2 resources';
-    case 'gudrun':
-      return countPrincipalityCard(p, 'pirateShip') > 0 && oppRes.gold > 0 ? null : 'Requires a Pirate Ship and an opponent with gold';
-    case 'merchant':
-    case 'tradeMaster':
-      return oppTotal > 0 ? null : 'Your opponent has no resources';
-    case 'voyageOfPlunder':
-      // Not allowed when none of the opponent's resources fit in your regions (p. 24).
-      return RIVALS_RESOURCES.some((r) => oppRes[r] > 0 && storageRoom(p, r) > 0)
-        ? null
-        : 'None of your opponent’s resources would fit in your regions';
-    case 'archer':
-      return placedCardsOf(opp).some((x) => isRivalsUnit(x.def) && (x.def.strength ?? 0) >= 1)
-        ? null
-        : 'Your opponent has no unit with strength points';
-    case 'arsonist':
-      return arsonistTargets(opp).length > 0 ? null : 'Your opponent has no unprotected building';
-    case 'traitor':
-      return opp.hand.length > 0 ? null : 'Your opponent has no cards in hand';
-    case 'guido':
-    case 'gustav': {
-      const building = def.id === 'guido' ? 'townHall' : 'library';
-      if (!hasPrincipalityCard(p, building) && myVp >= oppVp) {
-        return `Requires ${RIVALS_CARDS[building]!.name} or fewer victory points than your opponent`;
-      }
-      return state.rivals.discardPile.length > 0 ? null : 'The discard pile is empty';
-    }
-    default:
-      return null;
+  const ar = actionRules(def.id);
+  if (ar?.beforeRoll) return state.phase === 'rollOrPlayKnight' ? null : 'Play this card before rolling the dice';
+  const own = ar?.requirement?.(state, playerId, def) ?? buildRules(def.id)?.requirement?.(state, playerId, def) ?? null;
+  if (own) return own;
+  for (const h of rivalsFlowHooks('cardRequirement')) {
+    const issue = h(state, playerId, def);
+    if (issue) return issue;
   }
+  return null;
 }
 
-function arsonistTargets(opp: RivalsPrincipality): RivalsSiteRef[] {
-  return placedCardsOf(opp)
-    .filter((x) => {
-      if (!isRivalsBuilding(x.def)) return false;
-      const node = opp.settlements[x.settlementIndex]!;
-      return !Object.values(node.slots).some((pl) => pl?.cardId === 'fireBrigade');
-    })
-    .map((x) => ({ settlementIndex: x.settlementIndex, slot: x.slot }));
+// The location a play / build action names (its `location`, or the legacy
+// site / region fields), or undefined for "the first legal one".
+function requestedLocation(def: RivalsCardDef, action: RivalsPlayCardAction): RivalsLocation | undefined {
+  if (action.location) return action.location;
+  if (action.settlementIndex !== undefined && action.slot !== undefined) {
+    return { settlementIndex: action.settlementIndex, slot: action.slot };
+  }
+  if (placementOf(def) === 'region') return { at: 'region', row: action.regionRow ?? 'top', index: action.regionIndex ?? 0 };
+  return undefined;
+}
+
+// Put `placed` at `loc` of `p` (a card placed on another keeps it underneath).
+function placeCardAt(p: RivalsPrincipality, loc: RivalsLocation, placed: RivalsPlacedCard, action: RivalsPlayCardAction): RivalsPrincipality {
+  if (isSiteLocation(loc)) {
+    return {
+      ...p,
+      settlements: p.settlements.map((s, idx) => {
+        if (idx !== loc.settlementIndex) return s;
+        const prev = s.slots[loc.slot];
+        const def = RIVALS_CARDS[placed.cardId];
+        const under = def?.onCard && prev ? { underneath: prev.cardId, ...(prev.set !== 'basic' ? { underneathSet: prev.set } : {}) } : {};
+        return { ...s, slots: { ...s.slots, [loc.slot]: { ...placed, ...under } } };
+      }),
+    };
+  }
+  switch (loc.at) {
+    case 'region': {
+      const put = (regs: RivalsRegion[]) => regs.map((reg, i) => (i === loc.index ? { ...reg, expansion: placed } : reg));
+      return loc.row === 'top' ? { ...p, topRegions: put(p.topRegions) } : { ...p, bottomRegions: put(p.bottomRegions) };
+    }
+    case 'road':
+      return { ...p, roadCards: { ...p.roadCards, [loc.index]: placed } };
+    case 'metropolis':
+      return { ...p, settlements: p.settlements.map((s, i) => (i === loc.settlementIndex ? { ...s, metropolis: placed } : s)) };
+    case 'marker': {
+      // Beside the region the move names, else the first free one (cosmetic: a marker blocks nothing).
+      const rows = [
+        ...p.topRegions.map((r, index) => ({ row: 'top' as const, index, free: !r.expansion })),
+        ...p.bottomRegions.map((r, index) => ({ row: 'bottom' as const, index, free: !r.expansion })),
+      ];
+      const want = action.regionRow !== undefined && action.regionIndex !== undefined ? { row: action.regionRow, index: action.regionIndex } : rows.find((r) => r.free);
+      const at = want && (want.row === 'top' ? p.topRegions : p.bottomRegions)[want.index] ? { row: want.row, index: want.index } : {};
+      return { ...p, markers: [...(p.markers ?? []), { card: placed, ...at }] };
+    }
+  }
 }
 
 function handleRivalsPlayCard(state: GameState, action: RivalsPlayCardAction): GameState {
@@ -1011,13 +803,13 @@ function handleRivalsPlayCard(state: GameState, action: RivalsPlayCardAction): G
   if (state.phase !== 'main' && state.phase !== 'rollOrPlayKnight') throw new Error(`Cannot play cards in phase ${state.phase}`);
   const def = RIVALS_CARDS[action.cardId];
   if (!def) throw new Error(`Unknown card: ${action.cardId}`);
-  if (state.phase === 'rollOrPlayKnight' && def.id !== 'brigitta' && def.id !== 'reiner') {
+  const ar = actionRules(def.id);
+  if (state.phase === 'rollOrPlayKnight' && !ar?.beforeRoll) {
     throw new Error('Roll the dice first');
   }
   const pid = action.playerId;
   const p = state.rivals.principalities[pid]!;
   const oppId = opponentOf(state, pid);
-  const opp = state.rivals.principalities[oppId]!;
 
   const fromFaceUp = !!action.fromFaceUp;
   const handIdx = fromFaceUp ? -1 : p.hand.findIndex((c) => c.cardId === action.cardId);
@@ -1039,278 +831,119 @@ function handleRivalsPlayCard(state: GameState, action: RivalsPlayCardAction): G
       : patchPrincipality(s, pid, (pr) => ({ ...pr, hand: pr.hand.filter((_, i) => i !== handIdx) }));
   const log = (s: RivalsGame, text: string, extra: RivalsLogEvent[] = []): RivalsGame =>
     pushRivalsEvents(s, [{ kind: 'playCard', playerId: pid, text }, ...extra]);
+  const extra: RivalsLogEvent[] = [];
 
-  // --- Region expansion (Gold Cache): above or below any region.
-  if (def.kind === 'regionExpansion') {
-    const row = action.regionRow ?? 'top';
-    const rIdx = action.regionIndex ?? 0;
-    const regs = row === 'top' ? p.topRegions : p.bottomRegions;
-    if (!regs[rIdx] || regs[rIdx]!.goldCache !== undefined) throw new Error('Pick a region without a Gold Cache');
-    if (!canAffordRivals(p, def.cost)) throw new Error(`Cannot afford ${def.name}`);
-    let next = takeFromSource(state);
-    next = patchPrincipality(next, pid, (pr) => {
-      const paid = payRivalsResources(pr, def.cost);
-      const place = (list: RivalsRegion[]) => list.map((reg, i) => (i === rIdx ? { ...reg, goldCache: 0 } : reg));
-      return { ...paid, topRegions: row === 'top' ? place(paid.topRegions) : paid.topRegions, bottomRegions: row === 'bottom' ? place(paid.bottomRegions) : paid.bottomRegions };
-    });
-    return log(next, `built ${def.name}`);
-  }
-
-  // --- Settlement/city and city expansions (buildings and units).
+  // --- Expansion cards of every placement class (the "second tab").
   if (def.kind !== 'action') {
-    const cost = effectiveCardCost(p, def, action.giveResources?.[0]);
+    const placement = placementOf(def);
+    if (placement === 'none' || placement === 'sea') throw new Error(`${def.name} isn't built from the hand`);
+    const hostId = def.foreign ? oppId : pid;
+    const [paidState, cost] = withCardCostHooks(state, pid, def, effectiveCardCost(p, def, action.giveResources?.[0]));
     if (!canAffordRivals(p, cost)) throw new Error(`Cannot afford ${def.name}`);
-    const legal = legalSlotsForCard(p, def);
+    const legal = legalLocationsForCard(state, pid, def);
     if (legal.length === 0) throw new Error(`No building site for ${def.name}`);
-    const chosen =
-      action.settlementIndex !== undefined && action.slot !== undefined
-        ? legal.find((l) => l.settlementIndex === action.settlementIndex && l.slot === action.slot)
-        : legal[0];
+    const want = requestedLocation(def, action);
+    const chosen = want ? legal.find((l) => sameLocation(l, want)) : legal[0];
     if (!chosen) throw new Error(`${def.name} can't go on that building site`);
-    if ((def.id === 'stapleHouse' || def.id === 'fairgrounds') && action.resources && action.resources.length !== 2) {
-      throw new Error('Choose 2 resources');
-    }
-    let next = takeFromSource(state);
-    next = patchPrincipality(next, pid, (pr) => {
-      const paid = payRivalsResources(pr, cost);
-      return {
-        ...paid,
-        settlements: paid.settlements.map((s, idx) => {
-          if (idx !== chosen.settlementIndex) return s;
-          const prev = s.slots[chosen.slot];
-          return {
-            ...s,
-            slots: {
-              ...s.slots,
-              [chosen.slot]: {
-                cardId: def.id,
-                set: ref.set,
-                ...(fromFaceUp ? { fromFaceUp: true } : {}),
-                ...(def.id === 'townHall' && prev ? { underneath: prev.cardId } : {}),
-              },
-            },
-          };
-        }),
-      };
-    });
-    next = refreshRivalsAdvantages(next);
-
-    // On-build effects (resources come after the cost is paid).
-    const picksOr = (fallback: RivalsResource[]) => action.resources?.slice(0, 2) ?? fallback;
-    if (def.id === 'pirateShip') {
-      // The opponent sinks one trade ship of their choice.
-      const ships = placedCardsOf(opp)
-        .filter((x) => x.def.kind === 'unitTradeShip')
-        .map((x) => ({ settlementIndex: x.settlementIndex, slot: x.slot }));
-      if (ships.length === 1) next = sendPlacedCardAway(next, oppId, ships[0]!, 'discard', true);
-      else if (ships.length > 1) next = enqueue(next, [{ kind: 'loseCard', playerId: oppId, reason: 'pirateShip', options: ships, toDiscard: true }]);
-    } else if (def.id === 'stapleHouse') {
-      next = gainEach(next, pid, picksOr(['ore', 'wheat']));
-    } else if (def.id === 'fairgrounds') {
-      if (skillPoints(next.rivals.principalities[pid]!) > skillPoints(next.rivals.principalities[oppId]!)) {
-        next = gainEach(next, pid, picksOr(['ore', 'wheat']));
-      }
-    } else if (def.id === 'titheBarn') {
-      const res: RivalsResource = action.resources?.[0] === 'sheep' ? 'sheep' : 'wheat';
-      const heroes = heroCount(next.rivals.principalities[pid]!);
-      if (heroes > 0) next = patchPrincipality(next, pid, (pr) => gainRivalsResource(pr, res, heroes)[0]);
-    } else if (def.id === 'library' && action.libraryPick) {
-      // Choose 1 card from a draw stack.
-      const { stackId, index } = action.libraryPick;
-      const stack = next.rivals.drawStacks.find((st) => st.id === stackId);
-      const cardId = stack?.cards[index];
-      if (!stack || !cardId) throw new Error('Pick a card from a draw stack');
-      next = patchRivals(next, (r) => ({
-        ...r,
-        drawStacks: r.drawStacks.map((st) => (st.id === stackId ? { ...st, cards: st.cards.filter((_, i) => i !== index) } : st)),
-      }));
-      next = patchPrincipality(next, pid, (pr) => ({ ...pr, hand: [...pr.hand, { cardId, set: stack.set }] }));
-    }
-    return log(next, `built ${def.name}`);
-  }
-
-  // --- Action cards: resolve, then onto the discard pile.
-  const pileBefore = state.rivals.discardPile;
-  let next = toDiscard(takeFromSource(state), ref);
-  const oppRes = rivalsResourcesOf(opp);
-  switch (def.id) {
-    case 'brigitta': {
-      if (!action.die || action.die < 1 || action.die > 6) throw new Error('Choose the production die result (1-6)');
-      next = patchRivals(next, (r) => ({ ...r, forcedProductionDie: action.die }));
-      break;
-    }
-    case 'reiner':
-      next = patchRivals(next, (r) => ({ ...r, forcedCelebration: true }));
-      break;
-    case 'goldsmith': {
-      const picks = action.resources ?? [];
-      if (picks.length !== 2) throw new Error('Choose 2 resources');
-      next = patchPrincipality(next, pid, (pr) => payRivalsResources(pr, { gold: 3 }));
-      next = gainEach(next, pid, picks);
-      break;
-    }
-    case 'merchantCaravan': {
-      const give = action.giveResources ?? [];
-      const take = action.resources ?? [];
-      if (give.length !== 2 || take.length !== 2) throw new Error('Discard exactly 2 resources and take 2');
-      if (!holds(rivalsResourcesOf(p), give)) throw new Error('You do not have those resources');
-      for (const g of give) next = patchPrincipality(next, pid, (pr) => payRivalsResources(pr, { [g]: 1 }));
-      next = gainEach(next, pid, take);
-      break;
-    }
-    case 'relocation':
-      next = applyRelocation(next, pid, action);
-      break;
-    case 'brigands': {
-      // 1-3 of one type, no more than fits in one of your regions.
-      const type = action.resources?.[0];
-      const count = action.count ?? 1;
-      if (!type) throw new Error('Choose the resource you demand');
-      if (count < 1 || count > 3) throw new Error('Demand 1, 2 or 3');
-      if (count > largestRegionRoom(p, type)) throw new Error('You may not demand more than you can store in 1 of your regions');
-      next = transfer(next, oppId, pid, Array<RivalsResource>(count).fill(type))[0];
-      break;
-    }
-    case 'gudrun': {
-      const count = action.count ?? 2 * countPrincipalityCard(p, 'pirateShip');
-      if (count < 1 || count > 2 * countPrincipalityCard(p, 'pirateShip')) throw new Error('Up to 2 gold per Pirate Ship');
-      next = transfer(next, oppId, pid, Array<RivalsResource>(count).fill('gold'))[0];
-      break;
-    }
-    case 'merchant':
-    case 'tradeMaster':
-    case 'voyageOfPlunder': {
-      const demand = action.resources ?? [];
-      const max = def.id === 'voyageOfPlunder' ? (calculateVictoryPoints(state, oppId, true) > calculateVictoryPoints(state, pid, true) ? 2 : 1) : 2;
-      if (demand.length < 1 || demand.length > max) throw new Error(`Demand 1${max > 1 ? ` or ${max}` : ''} resource(s)`);
-      if (!holds(oppRes, demand)) throw new Error('Your opponent does not have those resources');
-      next = transfer(next, oppId, pid, demand)[0];
-      if (def.id === 'merchant') {
-        // Give 1 resource of your choice back (it may be one you just took).
-        const back = action.giveResources?.[0];
-        if (!back) throw new Error('Choose the resource you give back');
-        if (rivalsResourcesOf(next.rivals.principalities[pid]!)[back] <= 0) throw new Error('You do not have that resource');
-        next = patchPrincipality(next, pid, (pr) => payRivalsResources(pr, { [back]: 1 }));
-        next = patchPrincipality(next, oppId, (pr) => gainRivalsResource(pr, back, 1)[0]);
-      }
-      break;
-    }
-    case 'archer':
-    case 'arsonist':
-    case 'traitor': {
-      let blocked: boolean;
-      [next, blocked] = attackBlockedByDefense(next, oppId);
-      if (blocked) {
-        return log(next, `played ${def.name}`, [{ kind: 'playCard', playerId: oppId, text: `fended off the ${def.name}` }]);
-      }
-      if (def.id === 'archer') {
-        const units = placedCardsOf(opp)
-          .filter((x) => isRivalsUnit(x.def) && (x.def.strength ?? 0) >= 1)
-          .map((x) => ({ settlementIndex: x.settlementIndex, slot: x.slot }));
-        if (units.length === 1) next = sendPlacedCardAway(next, oppId, units[0]!, 'stack', true);
-        else next = enqueue(next, [{ kind: 'loseCard', playerId: oppId, reason: 'archer', options: units }]);
-      } else if (def.id === 'arsonist') {
-        const targets = arsonistTargets(opp);
-        const target = action.targetSlot;
-        if (!target || !targets.some((t) => sameSite(t, target))) throw new Error('Choose an unprotected building of your opponent');
-        next = sendPlacedCardAway(next, oppId, target, 'stack', true);
-      } else {
-        next = enqueue(next, [{ kind: 'handPick', playerId: pid, victimId: oppId, reason: 'traitor' }]);
-      }
-      break;
-    }
-    case 'benjamin': {
-      // Once more 1 resource from each region with this turn's number (no boosters).
-      const die = next.rivals.productionDie;
-      if (die !== null) {
-        next = patchPrincipality(next, pid, (pr) => ({
-          ...pr,
-          topRegions: pr.topRegions.map((reg) => (reg.die === die ? { ...reg, stored: Math.min(3, reg.stored + 1) } : reg)),
-          bottomRegions: pr.bottomRegions.map((reg) => (reg.die === die ? { ...reg, stored: Math.min(3, reg.stored + 1) } : reg)),
-        }));
-      }
-      break;
-    }
-    case 'doctor': {
-      const cities = p.settlements
-        .map((s, i) => ({ s, i }))
-        .filter(({ s }) => Object.values(s.slots).some((pl) => pl?.cardId === 'bathHouse'))
-        .map(({ i }) => i);
-      const city = action.bathCity ?? cities[0]!;
-      if (!cities.includes(city)) throw new Error('Choose a city with your Bath House');
-      next = patchPrincipality(next, pid, (pr) => {
-        const grow = (regs: RivalsRegion[]) => regs.map((reg, idx) => (idx === city || idx === city + 1 ? { ...reg, stored: Math.min(3, reg.stored + 1) } : reg));
-        return { ...pr, topRegions: grow(pr.topRegions), bottomRegions: grow(pr.bottomRegions) };
+    const ctxBase = { before: state, playerId: pid, opponentId: oppId, action, def, ref, location: chosen, events: extra };
+    buildRules(def.id)?.validate?.({ ...ctxBase, state });
+    const placed: RivalsPlacedCard = {
+      cardId: def.id,
+      set: ref.set,
+      ...(fromFaceUp ? { fromFaceUp: true } : {}),
+      ...(def.foreign ? { owner: pid } : {}),
+      ...(def.levels ? { level: def.levels.start ?? 1 } : {}),
+      ...(def.storage ? { stored: 0 } : {}),
+    };
+    let next = takeFromSource(paidState);
+    next = patchPrincipality(next, pid, (pr) => payRivalsResources(pr, cost));
+    // A region expansion paid from its region ("Pay this brick").
+    if (def.payFromRegion && !isSiteLocation(chosen) && chosen.at === 'region') {
+      const n = def.payFromRegion;
+      next = patchPrincipality(next, hostId, (pr) => {
+        const regs = chosen.row === 'top' ? pr.topRegions : pr.bottomRegions;
+        if ((regs[chosen.index]?.stored ?? 0) < n) throw new Error(`That region needs ${n} stored to pay`);
+        const paidRegs = regs.map((reg, i) => (i === chosen.index ? { ...reg, stored: reg.stored - n } : reg));
+        return chosen.row === 'top' ? { ...pr, topRegions: paidRegs } : { ...pr, bottomRegions: paidRegs };
       });
-      break;
     }
-    case 'guido':
-    case 'gustav': {
-      // Choose 1 card from the discard pile (you may play it at once).
-      const i = action.discardIndex ?? pileBefore.length - 1;
-      const card = pileBefore[i];
-      if (!card) throw new Error('Choose a card from the discard pile');
-      next = patchRivals(next, (r) => ({ ...r, discardPile: [...pileBefore.filter((_, k) => k !== i), ref] }));
-      next = patchPrincipality(next, pid, (pr) => ({ ...pr, hand: [...pr.hand, card] }));
-      break;
-    }
-    case 'mineralMining':
-      next = patchPrincipality(next, pid, (pr) => gainRivalsResource(pr, 'ore', 2)[0]);
-      break;
-    case 'threeFieldSystem':
-      next = patchPrincipality(next, pid, (pr) => gainRivalsResource(pr, 'wheat', 2)[0]);
-      break;
-    default:
-      break;
+    next = patchPrincipality(next, hostId, (pr) => placeCardAt(pr, chosen, placed, action));
+    next = refreshRivalsAdvantages(next);
+    const onBuild = buildRules(def.id)?.onBuild;
+    if (onBuild) next = onBuild({ ...ctxBase, state: next });
+    return log(next, `built ${def.name}`, extra);
   }
-  return log(next, `played ${def.name}`);
+
+  // --- Action cards: onto the discard pile, then (unless a defence stops
+  // an attack) their effect.
+  // (A set may put a price on it: the Master of the Brotherhood's tax.)
+  const [paidState, price] = withCardCostHooks(state, pid, def, { ...def.cost });
+  if (!canAffordRivals(p, price)) throw new Error(`Cannot afford to play ${def.name}`);
+  let next = toDiscard(takeFromSource(paidState), ref);
+  next = patchPrincipality(next, pid, (pr) => payRivalsResources(pr, price));
+  if (def.attack) {
+    // A set may let the victim answer first (the Era of Sages' Grove of
+    // Peace); the answer resolves the card with resolveRivalsActionCard.
+    for (const h of rivalsFlowHooks('attackInterrupt')) {
+      const ask = h(next, pid, oppId, def, action);
+      if (ask) return log(enqueue(next, [ask]), `played ${def.name}`, extra);
+    }
+  }
+  next = resolveRivalsActionCard(next, action, extra, state, ref);
+  return log(next, `played ${def.name}`, extra);
 }
 
-// Relocation (p. 18): swap 2 of your regions (with what they store) or 2 of
-// your expansion cards; the placement rules still apply.
-function applyRelocation(state: RivalsGame, pid: PlayerId, action: RivalsPlayCardAction): RivalsGame {
-  if (action.swapRegions) {
-    const [a, b] = action.swapRegions;
-    return patchPrincipality(state, pid, (pr) => {
-      const rows = { top: [...pr.topRegions], bottom: [...pr.bottomRegions] };
-      const ra = rows[a.row][a.index];
-      const rb = rows[b.row][b.index];
-      if (!ra || !rb || ra === rb) throw new Error('Pick 2 of your regions');
-      rows[a.row][a.index] = rb;
-      rows[b.row][b.index] = ra;
-      return { ...pr, topRegions: rows.top, bottomRegions: rows.bottom };
-    });
-  }
-  const s1 = action.targetSlot;
-  const s2 = action.secondSlot;
-  if (!s1 || !s2 || sameSite(s1, s2)) throw new Error('Pick 2 of your regions or 2 of your expansion cards');
-  return patchPrincipality(state, pid, (pr) => {
-    const c1 = pr.settlements[s1.settlementIndex]?.slots[s1.slot];
-    const c2 = pr.settlements[s2.settlementIndex]?.slots[s2.slot];
-    if (!c1 || !c2) throw new Error('Pick 2 of your expansion cards');
-    for (const [card, to] of [[c1, s2], [c2, s1]] as const) {
-      if (RIVALS_CARDS[card.cardId]?.kind === 'cityBuilding' && !pr.settlements[to.settlementIndex]!.isCity) {
-        throw new Error('A city expansion must stay next to a city');
-      }
+// An action card's effect once it's on the discard pile and paid: unless a
+// defence stops an attack, its rules. `before` = the state the move came in
+// (default: this one), `ref` = the card (default: the discard pile's copy).
+export function resolveRivalsActionCard(
+  state: RivalsGame,
+  action: RivalsPlayCardAction,
+  events: RivalsLogEvent[],
+  before: RivalsGame = state,
+  ref?: RivalsCardRef,
+): RivalsGame {
+  const def = RIVALS_CARDS[action.cardId]!;
+  const pid = action.playerId;
+  const oppId = opponentOf(state, pid);
+  let next = state;
+  if (def.attack) {
+    let blocked: boolean;
+    [next, blocked] = attackStopped(next, pid, oppId, def);
+    if (blocked) {
+      events.push({ kind: 'playCard', playerId: oppId, text: `fended off the ${def.name}` });
+      return next;
     }
-    const settlements = pr.settlements.map((s) => ({ ...s, slots: { ...s.slots } }));
-    settlements[s1.settlementIndex]!.slots[s1.slot] = c2;
-    settlements[s2.settlementIndex]!.slots[s2.slot] = c1;
-    return { ...pr, settlements };
-  });
+  }
+  const card = ref ?? [...next.rivals.discardPile].reverse().find((c) => c.cardId === def.id) ?? { cardId: def.id, set: 'basic' as const };
+  const ar = actionRules(def.id);
+  if (ar) next = ar.play({ before, state: next, playerId: pid, opponentId: oppId, action, def, ref: card, events });
+  return next;
 }
 
 // Theme Games: remove one of your buildings or units to free its site
-// (p. 15) — onto the discard pile, or back to the face-up stack.
+// (p. 15) — onto the discard pile, or back to the face-up stack. Your own
+// buildings / units anywhere in your principality (not foreign ones there),
+// or your foreign cards in the opponent's (`location.in`). Extraordinary
+// sites, metropolises and marker cards are never removed.
 function handleRivalsRemoveCard(state: GameState, action: RivalsRemoveCardAction): GameState {
   if (!isRivals(state)) throw new Error('Not a Rivals for Catan game');
   assertActionPhase(state, action.playerId);
   if (state.rivals.scenarioId === 'introductory') throw new Error('Removing cards is a Theme Game rule');
-  const placed = state.rivals.principalities[action.playerId]!.settlements[action.settlementIndex]?.slots[action.slot];
+  const pid = action.playerId;
+  const loc: RivalsLocation | undefined =
+    action.location ??
+    (action.settlementIndex !== undefined && action.slot !== undefined ? { settlementIndex: action.settlementIndex, slot: action.slot } : undefined);
+  if (!loc) throw new Error('No card at that building site');
+  const hostId = hostOf(loc, pid);
+  const placed = cardAtLocation(state.rivals.principalities[hostId]!, loc);
   if (!placed) throw new Error('No card at that building site');
-  const next = sendPlacedCardAway(state, action.playerId, { settlementIndex: action.settlementIndex, slot: action.slot }, 'discard', false);
+  if ((placed.owner ?? hostId) !== pid) throw new Error('Only its owner may remove that card');
+  const def = RIVALS_CARDS[placed.cardId];
+  if (!def || !(isRivalsBuilding(def) || isRivalsUnit(def))) throw new Error('Only buildings and units can be removed');
+  const next = sendPlacedCardAway(state, hostId, loc, 'discard', false);
   return pushRivalsEvents(next, [
-    { kind: 'removeCard', playerId: action.playerId, text: `removed ${RIVALS_CARDS[placed.cardId]?.name ?? placed.cardId}` },
+    { kind: 'removeCard', playerId: pid, text: `removed ${RIVALS_CARDS[placed.cardId]?.name ?? placed.cardId}` },
   ]);
 }
 
@@ -1324,7 +957,7 @@ function handleRivalsTrade(state: GameState, action: RivalsTradeAction): GameSta
     if (!canAffordRivals(p, { [action.give]: 3 })) throw new Error(`Need 3 ${action.give}`);
     updated = payRivalsResources(p, { [action.give]: 3 });
   } else if (action.mode === 'ship2to1') {
-    if (!placedCardsOf(p).some((x) => x.def.tradeShipResource === action.give)) throw new Error(`You have no ${action.give} ship`);
+    if (!ownCards(p).some((x) => x.def.tradeShipResource === action.give)) throw new Error(`You have no ${action.give} ship`);
     if (!canAffordRivals(p, { [action.give]: 2 })) throw new Error(`Need 2 ${action.give}`);
     updated = payRivalsResources(p, { [action.give]: 2 });
   } else if (action.mode === 'largeShip2to1') {
@@ -1353,7 +986,57 @@ function handleRivalsTrade(state: GameState, action: RivalsTradeAction): GameSta
   if (gained === 0) throw new Error(`No room to store ${action.receive}`);
   let next = patchPrincipality(state, action.playerId, () => afterGain);
   if (action.mode === 'mint1to1') next = patchRivals(next, (r) => ({ ...r, mintsUsedThisTurn: r.mintsUsedThisTurn + 1 }));
-  return pushRivalsEvents(next, [{ kind: 'trade', playerId: action.playerId, text: `traded ${action.give} → ${action.receive}` }]);
+  const events: RivalsLogEvent[] = [{ kind: 'trade', playerId: action.playerId, text: `traded ${action.give} → ${action.receive}` }];
+  for (const h of rivalsFlowHooks('afterTrade')) next = h(next, action.playerId, action, events);
+  return pushRivalsEvents(next, events);
+}
+
+// A placed card's ability ("1x during your turn: …", rotating a card…).
+function handleRivalsUseCard(state: GameState, action: RivalsUseCardAction): GameState {
+  if (!isRivals(state)) throw new Error('Not a Rivals for Catan game');
+  const pid = action.playerId;
+  if (pid !== currentPlayerId(state)) throw new Error('Not your turn');
+  if (state.rivals.pending.length > 0) throw new Error('Answer the open decision first');
+  const hostId = hostOf(action.location, pid);
+  const placed = cardAtLocation(state.rivals.principalities[hostId]!, action.location);
+  if (!placed) throw new Error('No card there');
+  if ((placed.owner ?? hostId) !== pid) throw new Error('Only its owner may use that card');
+  const def = RIVALS_CARDS[placed.cardId];
+  const ab = def ? abilityRules(def.id) : undefined;
+  if (!def || !ab) throw new Error(`${def?.name ?? placed.cardId} has no ability to use`);
+  const phases = ab.phases ?? ['main'];
+  if (!(phases as readonly string[]).includes(state.phase)) throw new Error(`Use ${def.name} in your Action phase`);
+  const base = { state, playerId: pid, opponentId: opponentOf(state, pid), hostId, location: action.location, placed, def };
+  const issue = ab.usable?.({ ...base, ...(action.ability ? { ability: action.ability } : {}) });
+  if (issue) throw new Error(`${def.name}: ${issue}`);
+  const events: RivalsLogEvent[] = [];
+  const next = ab.use({ ...base, action, events });
+  return pushRivalsEvents(next, [{ kind: 'playCard', playerId: pid, text: `used ${def.name}` }, ...events]);
+}
+
+// A Theme Set's own move (not a card).
+function handleRivalsSetAction(state: GameState, action: RivalsSetAction): GameState {
+  if (!isRivals(state)) throw new Error('Not a Rivals for Catan game');
+  const fn = setActionRules(action.set, action.action);
+  if (!fn) throw new Error(`Unknown move ${action.set}.${action.action}`);
+  const events: RivalsLogEvent[] = [];
+  const next = fn(state, action, events);
+  return pushRivalsEvents(next, events);
+}
+
+// Move a marker card beside another region (or none) — at any time.
+function handleRivalsMoveMarker(state: GameState, action: RivalsMoveMarkerAction): GameState {
+  if (!isRivals(state)) throw new Error('Not a Rivals for Catan game');
+  if (state.phase === 'gameOver') throw new Error('The game is over');
+  const p = state.rivals.principalities[action.playerId];
+  const marker = p?.markers?.[action.index];
+  if (!p || !marker) throw new Error('No marker card there');
+  const has = action.row !== undefined && action.regionIndex !== undefined;
+  if (has && !(action.row === 'top' ? p.topRegions : p.bottomRegions)[action.regionIndex!]) throw new Error('No such region');
+  return patchPrincipality(state, action.playerId, (pr) => ({
+    ...pr,
+    markers: pr.markers!.map((m, i) => (i === action.index ? { card: m.card, ...(has ? { row: action.row, index: action.regionIndex } : {}) } : m)),
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1444,6 +1127,7 @@ function handleRivalsEndTurn(state: GameState, action: EndTurnAction): GameState
   if (rivalsMustReplenish(state, action.playerId)) throw new Error('Draw cards up to your hand limit first');
 
   let next: RivalsGame = state;
+  const events: RivalsLogEvent[] = [];
   if (next.rivals.skipReplenishFor === action.playerId) next = patchRivals(next, (r) => ({ ...r, skipReplenishFor: null }));
   if (next.rivals.scenarioId === 'introductory') {
     const synced = syncPlayerFromPrincipality(refreshRivalsAdvantages(next));
@@ -1451,21 +1135,44 @@ function handleRivalsEndTurn(state: GameState, action: EndTurnAction): GameState
       return { ...synced, winner: action.playerId, phase: 'gameOver' };
     }
   }
+  for (const h of rivalsFlowHooks('onTurnEnd')) next = h(next, action.playerId, events);
   const nextIdx = (next.currentPlayerIndex + 1) % next.players.length;
-  next = patchRivals(next, (r) => ({ ...r, mintsUsedThisTurn: 0, exchangedThisTurn: false, forcedProductionDie: undefined, forcedCelebration: undefined }));
+  next = patchRivals(next, (r) => {
+    const { usedThisTurn: _used, ...rest } = r;
+    return { ...rest, mintsUsedThisTurn: 0, exchangedThisTurn: false, forcedProductionDie: undefined, forcedCelebration: undefined };
+  });
   // The next player's cards from the end of their last turn are usable now.
   const nextPid = next.playerOrder[nextIdx]!;
   next = patchPrincipality(next, nextPid, (pr) =>
     pr.hand.some((c) => c.fresh) ? { ...pr, hand: pr.hand.map(({ fresh: _f, ...c }) => c) } : pr,
   );
-  return { ...next, currentPlayerIndex: nextIdx, turnHolderIndex: nextIdx, phase: 'rollOrPlayKnight', hasRolledThisTurn: false, lastRoll: null };
+  next = { ...next, currentPlayerIndex: nextIdx, turnHolderIndex: nextIdx, phase: 'rollOrPlayKnight', hasRolledThisTurn: false, lastRoll: null };
+  for (const h of rivalsFlowHooks('onTurnStart')) next = h(next, nextPid, events);
+  return pushRivalsEvents(next, events);
+}
+
+// Foreign cards whose removal condition holds leave for the discard pile.
+function removeExpiredForeignCards(state: RivalsGame): RivalsGame {
+  let next = state;
+  for (const hostId of state.playerOrder) {
+    for (;;) {
+      const host = next.rivals.principalities[hostId]!;
+      const q = rivalsCardQuery(host);
+      const gone = principalityCards(host).find((x) => x.foreign && x.def.autoRemove?.(q));
+      if (!gone) break;
+      next = sendPlacedCardAway(next, hostId, gone.loc, 'discard', false);
+    }
+  }
+  return next;
 }
 
 export const rivalsModule: RuleModule = {
   id: RIVALS_EXPANSION_ID,
   name: 'The Rivals for Catan',
-  // Advantage tokens and the players' resource mirrors after every action.
-  derive: (state) => (isRivals(state) ? syncPlayerFromPrincipality(refreshRivalsAdvantages(state)) : state),
+  // Foreign cards that leave on their own, then the advantage tokens and
+  // the players' resource mirrors, after every action.
+  derive: (state) =>
+    isRivals(state) ? syncPlayerFromPrincipality(refreshRivalsAdvantages(removeExpiredForeignCards(state))) : state,
   // The Introductory Game is won at the end of your turn (endTurn checks);
   // the Theme Games as soon as you reach the target on your turn.
   hasWon: (state) => (isRivals(state) && state.rivals.scenarioId === 'introductory' ? false : undefined),
@@ -1478,6 +1185,9 @@ export const rivalsModule: RuleModule = {
     rivalsReplenish: handleRivalsReplenish as never,
     rivalsExchange: handleRivalsExchange as never,
     rivalsChoose: handleRivalsChoose as never,
+    rivalsUseCard: handleRivalsUseCard as never,
+    rivalsSetAction: handleRivalsSetAction as never,
+    rivalsMoveMarker: handleRivalsMoveMarker as never,
     endTurn: handleRivalsEndTurn as never,
   },
 };

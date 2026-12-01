@@ -1,4 +1,4 @@
-import type { PlayerId, RivalsPrincipality, RivalsResource, RivalsSiteRef, RivalsSlotId, RivalsThemeSet } from '@/game/types';
+import type { PlayerId, RivalsLocation, RivalsPrincipality, RivalsResource, RivalsThemeSet } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
 import {
   RIVALS_BASIC_DRAW_CARDS,
@@ -9,18 +9,23 @@ import {
   type RivalsCardDef,
 } from '@/game/modules/rivals/catalogue';
 import {
+  cardAtLocation,
   commercePoints,
   countPrincipalityCard,
-  effectiveCardCost,
   handLimit,
   heroCount,
-  legalSlotsForCard,
+  isSiteLocation,
+  legalLocationsForCard,
   nextAdvantageHolder,
   placedCardsOf,
+  principalityCards,
+  rivalsThemeSetsInPlay,
   skillPoints,
   strengthPoints,
   tradeShipCount,
 } from '@/game/modules/rivals/state';
+import { rivalsCardCost } from '@/game/modules/rivals';
+import { aiActionValue, aiCardValue, aiLocationValue } from './sets';
 import {
   brigandCount,
   capacity,
@@ -238,14 +243,16 @@ function abilityValue(v: RivalsView, def: RivalsCardDef): number {
     case 'university':
       return 0.5 + 1.0 * handCount(p, UNIVERSITY_CARDS);
     default:
-      return 0;
+      // The expansions' cards: their set's AI (src/ai/rivals/sets/).
+      return aiCardValue(v, def);
   }
 }
 
 // Value of the spot itself: boosters beside matching regions, a Storehouse
 // beside full regions, the Large Trade Ship beside producing regions; minus
-// what the spot would have been worth to something else.
-export function siteValue(v: RivalsView, def: RivalsCardDef, site: RivalsSiteRef): number {
+// what the spot would have been worth to something else. (Any location: a
+// building site, a region expansion's region, a road complement's road…)
+export function siteValue(v: RivalsView, def: RivalsCardDef, site: RivalsLocation): number {
   const { p } = v;
   const regs = regionsAt(p, site);
   let val = 0;
@@ -261,21 +268,22 @@ export function siteValue(v: RivalsView, def: RivalsCardDef, site: RivalsSiteRef
     const wanted = boosterResourcesInHand(p);
     val -= 0.3 * regs.filter((r) => wanted.includes(r.resource)).length;
   }
-  const node = p.settlements[site.settlementIndex];
+  const node = isSiteLocation(site) ? p.settlements[site.settlementIndex] : undefined;
   if (v.theme && node?.isCity && def.kind !== 'cityBuilding') val -= 0.4;
-  return val;
+  return val + aiLocationValue(v, def, site);
 }
 
 export interface SitePick {
-  site: RivalsSiteRef;
+  site: RivalsLocation;
   value: number;
 }
 
+// The best place for `def` (any placement class; a foreign card's places
+// are in the opponent's principality).
 export function bestSite(v: RivalsView, def: RivalsCardDef): SitePick | null {
-  const legal = legalSlotsForCard(v.p, def);
+  const legal = legalLocationsForCard(v.state, v.me, def);
   let best: SitePick | null = null;
-  for (const l of legal) {
-    const site = { settlementIndex: l.settlementIndex, slot: l.slot as RivalsSlotId };
+  for (const site of legal) {
     const value = siteValue(v, def, site);
     if (!best || value > best.value + 1e-9) best = { site, value };
   }
@@ -283,7 +291,7 @@ export function bestSite(v: RivalsView, def: RivalsCardDef): SitePick | null {
 }
 
 // The value of placing `def` at `site` (null = wherever it goes later).
-export function placeValue(v: RivalsView, def: RivalsCardDef, site: RivalsSiteRef | null): number {
+export function placeValue(v: RivalsView, def: RivalsCardDef, site: RivalsLocation | null): number {
   const { p } = v;
   let val = vpGain(p, def) * VP;
   val += tokenDelta(v, 'strength', def.strength ?? 0);
@@ -301,8 +309,8 @@ export function placeValue(v: RivalsView, def: RivalsCardDef, site: RivalsSiteRe
 }
 
 // What we'd lose if the card at `site` left our principality.
-export function keepValue(v: RivalsView, site: RivalsSiteRef): number {
-  const placed = v.p.settlements[site.settlementIndex]?.slots[site.slot];
+export function keepValue(v: RivalsView, site: RivalsLocation): number {
+  const placed = cardAtLocation(v.p, site);
   const def = placed ? RIVALS_CARDS[placed.cardId] : undefined;
   if (!placed || !def) return 0;
   const p = v.p;
@@ -335,7 +343,8 @@ export function keepValue(v: RivalsView, site: RivalsSiteRef): number {
 // ---------------------------------------------------------------------------
 
 export function effectiveCost(v: RivalsView, def: RivalsCardDef): Cost {
-  return effectiveCardCost(v.p, def, discountPick(v, def));
+  // (With the sets' price changes: Michael the Master Builder's gold.)
+  return rivalsCardCost(v.state, v.me, def, discountPick(v, def));
 }
 
 // Drill Ground / Building Crane: save the resource we're shortest of.
@@ -399,7 +408,8 @@ export function actionValue(v: RivalsView, cardId: string): number {
     case 'threeFieldSystem':
       return 0.4 + 1.0 * canReach(v, 'university');
     default:
-      return 0.3;
+      // The expansions' action cards: their set's AI (src/ai/rivals/sets/).
+      return aiActionValue(v, cardId) ?? 0.3;
   }
 }
 
@@ -434,13 +444,12 @@ function addEntries(out: Map<string, number>, entries: ReadonlyArray<{ cardId: s
 // The draw-stack cards of each back in this scenario, minus every card we
 // can see: our hand, both principalities and the top of the discard pile.
 export function unseenPool(v: RivalsView): Map<RivalsThemeSet, Map<string, number>> {
-  const sc = getRivalsScenario(v.state.rivals.scenarioId);
-  const duel = sc.id === 'duelOfThePrinces';
+  const duel = !!getRivalsScenario(v.state.rivals.scenarioId).duel;
   const pool = new Map<RivalsThemeSet, Map<string, number>>();
   const basic = new Map<string, number>();
   addEntries(basic, RIVALS_BASIC_DRAW_CARDS, { halfMoon: true, faceUp: true });
   pool.set('basic', basic);
-  for (const t of sc.themeSets) {
+  for (const t of rivalsThemeSetsInPlay(v.state)) {
     const theme = t as Exclude<RivalsThemeSet, 'basic'>;
     const m = new Map<string, number>();
     addEntries(m, RIVALS_THEME_DRAW_CARDS[theme], { halfMoon: !duel, faceUp: duel });
@@ -451,13 +460,11 @@ export function unseenPool(v: RivalsView): Map<RivalsThemeSet, Map<string, numbe
     if (m && (m.get(cardId) ?? 0) > 0) m.set(cardId, m.get(cardId)! - 1);
   };
   for (const c of v.p.hand) seen(c.set, c.cardId);
+  // Every card on the table (all placement classes, foreign ones too).
   for (const pr of [v.p, v.o]) {
-    for (const s of pr.settlements) {
-      for (const placed of Object.values(s.slots)) {
-        if (!placed) continue;
-        if (!placed.fromFaceUp) seen(placed.set, placed.cardId);
-        if (placed.underneath) seen('basic', placed.underneath);
-      }
+    for (const { placed } of principalityCards(pr)) {
+      if (!placed.fromFaceUp) seen(placed.set, placed.cardId);
+      if (placed.underneath) seen(placed.underneathSet ?? 'basic', placed.underneath);
     }
   }
   const top = v.state.rivals.discardPile[v.state.rivals.discardPile.length - 1];

@@ -4,7 +4,7 @@ import { useGameStore } from '@/store/gameStore';
 import { useLogStore, type LogEntry } from '@/store/logStore';
 import type { Player, PlayerId, Resource, ResourceBank } from '@/game/types';
 import { RESOURCES } from '@/game/types';
-import { RESOURCE_ICON } from '@/ui/shared/ResourceChip';
+import { ResourceGlyph } from '@/ui/shared/ResourceChip';
 import { playerColorVar } from '@/ui/shared/playerColors';
 import './LogPanel.css';
 
@@ -354,7 +354,7 @@ function LogLine({
           {pname(entry.player)} played Year of Plenty:{' '}
           {entry.resources.map((r, i) => (
             <span key={i} className="log-rchip" title={r}>
-              {RESOURCE_ICON[r]}
+              <ResourceGlyph resource={r} />
             </span>
           ))}
         </div>
@@ -364,7 +364,7 @@ function LogLine({
         <div className="log-line">
           {pname(entry.player)} played Monopoly on{' '}
           <span className="log-rchip" title={entry.resource}>
-            {RESOURCE_ICON[entry.resource]}
+            <ResourceGlyph resource={entry.resource} />
           </span>{' '}
           and took {entry.taken}
         </div>
@@ -391,8 +391,8 @@ function LogLine({
       return (
         <div className="log-line">
           {pname(entry.player)} traded {entry.giveAmount}
-          <span className="log-rchip">{RESOURCE_ICON[entry.give]}</span>→
-          <span className="log-rchip">{RESOURCE_ICON[entry.receive]}</span>{' '}
+          <span className="log-rchip"><ResourceGlyph resource={entry.give} /></span>→
+          <span className="log-rchip"><ResourceGlyph resource={entry.receive} /></span>{' '}
           with the bank
         </div>
       );
@@ -570,7 +570,7 @@ function Bank({ bank }: { bank: Partial<ResourceBank> }) {
       {entries.map(([r, n]) => (
         <span key={r} className="log-rchip" title={r}>
           {n}
-          {RESOURCE_ICON[r]}
+          <ResourceGlyph resource={r} />
         </span>
       ))}
     </span>

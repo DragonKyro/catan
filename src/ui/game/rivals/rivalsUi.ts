@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
-import type { Action, GameState, PlayerId } from '@/game/types';
+import type { Action, GameState, PlayerId, RivalsLocation } from '@/game/types';
 import { getActingPlayerId, useGameStore } from '@/store/gameStore';
 import { getMyPlayerId, useNetworkStore } from '@/store/networkStore';
 import { useCanAct } from '@/ui/shared/useCanAct';
@@ -15,7 +15,9 @@ export type RivalsCompose =
   | { kind: 'settlement' }
   | { kind: 'city' }
   | { kind: 'trade' }
-  | { kind: 'remove' };
+  | { kind: 'remove' }
+  // Use a placed card's ability (`location.in` = the opponent for a foreign card).
+  | { kind: 'use'; location: RivalsLocation };
 
 // Board cells a prompt lets the player click: building sites, regions,
 // settlements or road ends of one principality (keys from rivalsRules).

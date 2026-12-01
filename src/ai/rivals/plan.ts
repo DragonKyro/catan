@@ -1,7 +1,8 @@
-import type { RivalsResource, RivalsSiteRef, RivalsTradeAction } from '@/game/types';
+import type { RivalsLocation, RivalsResource, RivalsTradeAction } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
-import { RIVALS_CARDS, RIVALS_CENTER_COSTS } from '@/game/modules/rivals/catalogue';
+import { RIVALS_CARDS, RIVALS_CENTER_COSTS, placementOf } from '@/game/modules/rivals/catalogue';
 import { countPrincipalityCard, placedCardsOf } from '@/game/modules/rivals/state';
+import { rivalsRequirementIssue } from '@/game/modules/rivals';
 import {
   brigandCount,
   capacity,
@@ -32,7 +33,7 @@ export interface Goal {
   score: number;
   cardId?: string;
   fromFaceUp?: boolean;
-  site?: RivalsSiteRef;
+  site?: RivalsLocation;
 }
 
 export function settlementPossible(v: RivalsView): boolean {
@@ -71,7 +72,7 @@ export function turnsFor(v: RivalsView, cost: Cost, have: Res = v.have): number 
 export interface CardOption {
   cardId: string;
   fromFaceUp: boolean;
-  site: RivalsSiteRef;
+  site: RivalsLocation;
   cost: Cost;
   value: number;
 }
@@ -88,7 +89,10 @@ export function cardOptions(v: RivalsView): CardOption[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const def = RIVALS_CARDS[src.cardId];
-    if (!def || def.kind === 'action' || def.kind === 'regionExpansion') continue;
+    // (The Gold Cache is placed by its own rule in turn.ts; sea cards are the Explorers set's.)
+    if (!def || def.kind === 'action' || def.kind === 'regionExpansion' || placementOf(def) === 'sea') continue;
+    // (Not while a requirement fails: the Era of Sages / Prosperity cards' owls and stars.)
+    if (rivalsRequirementIssue(v.state, v.me, def)) continue;
     const pick = bestSite(v, def);
     if (!pick) continue;
     out.push({ cardId: src.cardId, fromFaceUp: src.fromFaceUp, site: pick.site, cost: effectiveCost(v, def), value: placeValue(v, def, pick.site) });

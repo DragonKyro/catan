@@ -1,0 +1,47 @@
+/* The Age of Darkness sets' extra prompt pieces (the shared look lives in
+   ../RivalsBoard.css). */
+.rv-select-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+  flex-wrap: wrap;
+}
+
+.rv-select-row select {
+  font: inherit;
+  padding: 0.15rem 0.35rem;
+  border-radius: 6px;
+  border: 1px solid var(--panel-border);
+  background: var(--field, #fff);
+  color: var(--text);
+}
+
+.rv-set-extras {
+  margin: 0.25rem 0.5rem 0.5rem;
+}
+
+.rv-set-extras .rv-prompt-sub {
+  margin: 0.15rem 0;
+}
+
+.rv-fountain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px dashed var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+.rv-hergild {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rv-hergild select {
+  font: inherit;
+  max-width: 8rem;
+}

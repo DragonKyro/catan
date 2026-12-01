@@ -2,9 +2,11 @@ import { useMemo } from 'react';
 import { createGame } from '@/game/createGame';
 import { BoardSVG } from '@/ui/game/BoardSVG';
 import { RivalsBoard } from '@/ui/game/rivals/RivalsBoard';
+import { StarfarersBoard } from '@/ui/game/starfarers/StarfarersBoard';
 import type { CustomMap } from '@/game/customMap/types';
 import { EXPLORERS_PIRATES_EXPANSION_ID } from '@/game/modules/explorersPirates/constants';
 import { RIVALS_EXPANSION_ID } from '@/game/modules/rivals/catalogue';
+import { STARFARERS_EXPANSION_ID } from '@/game/modules/starfarers/constants';
 import './ScenarioPreview.css';
 
 interface Props {
@@ -15,6 +17,7 @@ interface Props {
   tradersScenarioId?: string;
   explorersPiratesScenarioId?: string;
   rivalsScenarioId?: string;
+  starfarersScenarioId?: string;
   // When set, the preview renders this custom map instead of any
   // scenario / expansion selection.
   customMap?: CustomMap;
@@ -42,6 +45,7 @@ export function ScenarioPreview({
   tradersScenarioId,
   explorersPiratesScenarioId,
   rivalsScenarioId,
+  starfarersScenarioId,
   customMap,
   caption,
   seed = 12345,
@@ -66,6 +70,7 @@ export function ScenarioPreview({
               tradersScenarioId,
               explorersPiratesScenarioId,
               rivalsScenarioId,
+              starfarersScenarioId,
             },
         randomizeTurnOrder: false,
       });
@@ -73,9 +78,11 @@ export function ScenarioPreview({
     } catch (e) {
       return { game: null, error: e instanceof Error ? e.message : String(e) };
     }
-  }, [numPlayers, expansions, scenarioId, baseScenarioId, tradersScenarioId, explorersPiratesScenarioId, rivalsScenarioId, customMap, seed]);
+  }, [numPlayers, expansions, scenarioId, baseScenarioId, tradersScenarioId, explorersPiratesScenarioId, rivalsScenarioId, starfarersScenarioId, customMap, seed]);
 
-  const defaultCaption = expansions.includes(RIVALS_EXPANSION_ID)
+  const defaultCaption = expansions.includes(STARFARERS_EXPANSION_ID)
+    ? `Starfarers (${numPlayers}p)`
+    : expansions.includes(RIVALS_EXPANSION_ID)
     ? `Rivals for Catan (${numPlayers}p)`
     : expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID)
     ? `Explorers & Pirates (${numPlayers}p)`
@@ -94,6 +101,8 @@ export function ScenarioPreview({
           <div className="scenario-preview-error">{result.error}</div>
         ) : result.game!.rivals ? (
           <RivalsBoard game={result.game!} />
+        ) : result.game!.starfarers || result.game!.starfarersDuel ? (
+          <StarfarersBoard game={result.game!} />
         ) : (
           <BoardSVG game={result.game!} className="scenario-preview-board" />
         )}

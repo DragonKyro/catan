@@ -4,6 +4,7 @@ import { getRivalsScenario } from '@/game/modules/rivals/catalogue';
 import { opponentOf, type RivalsGame } from '@/game/modules/rivals/state';
 import { chooseAction } from '@/ai';
 import { simulateRivals, type RivalsSimStats } from './simSupport';
+import { aiMayLook } from './sets';
 
 // All-heuristic Rivals for Catan games in every scenario: each one ends
 // with a winner at the target, the AI never makes a move the engine
@@ -26,10 +27,12 @@ function scrambleHidden(s: RivalsGame, actor: PlayerId): RivalsGame {
   const r = s.rivals;
   const opp = opponentOf(s, actor);
   const head = r.pending[0];
-  const seesOppHand = head?.kind === 'handPick' && head.playerId === actor;
+  // (And what a Theme Set lets the actor look at now: `aiMayLook`.)
+  const looks = aiMayLook(s, actor);
+  const seesOppHand = (head?.kind === 'handPick' && head.playerId === actor) || !!looks.oppHand;
   // Choosing the starting hand: the Basic stacks may be looked through.
   const seesStacks = head?.kind === 'startingHand' && head.playerId === actor;
-  const seesDiscards = r.principalities[actor]!.hand.some((c) => c.cardId === 'guido' || c.cardId === 'gustav');
+  const seesDiscards = !!looks.discardPile || r.principalities[actor]!.hand.some((c) => c.cardId === 'guido' || c.cardId === 'gustav');
   const oppHand = r.principalities[opp]!.hand.map((c) => ({ ...c }));
   const stacks = r.drawStacks.map((st) => ({ ...st, cards: [...st.cards] }));
   const sets = new Set<RivalsThemeSet>([...stacks.map((st) => st.set), ...oppHand.map((c) => c.set)]);
@@ -42,8 +45,11 @@ function scrambleHidden(s: RivalsGame, actor: PlayerId): RivalsGame {
       });
     }
     for (const st of stacks) {
-      if (st.set !== set) continue;
-      st.cards.forEach((_, i) => places.push({ get: () => st.cards[i]!, put: (id) => (st.cards[i] = id) }));
+      if (st.set !== set || looks.stacks?.includes(st.id)) continue;
+      st.cards.forEach((_, i) => {
+        if (i === 0 && looks.tops?.includes(st.id)) return;
+        places.push({ get: () => st.cards[i]!, put: (id) => (st.cards[i] = id) });
+      });
     }
     const ids = places.map((pl) => pl.get()).reverse();
     places.forEach((pl, i) => pl.put(ids[i]!));

@@ -3,7 +3,7 @@ import type { Player, Resource } from '@/game/types';
 import { RESOURCES } from '@/game/types';
 import type { MatchStats, TimelineSnapshot } from '@/store/logStore';
 import { playerColorVar } from '@/ui/shared/playerColors';
-import { RESOURCE_ICON, RESOURCE_LABEL } from '@/ui/shared/ResourceChip';
+import { RESOURCE_ICON, resourceLabel } from '@/ui/shared/ResourceChip';
 import './MatchGraph.css';
 
 // Top-level tabs. Compound tabs (resources / production / bonus / trades /
@@ -133,7 +133,7 @@ export function MatchGraph({ players, timeline, stats }: Props) {
   } else if (tab === 'byPlayer') {
     const series: Series[] = RESOURCES.map((r) => ({
       id: r,
-      label: RESOURCE_LABEL[r],
+      label: resourceLabel(r),
       color: RESOURCE_COLOR[r],
       valueAt: (snap) => snap.perPlayer[byPlayerId]?.gainedByResource?.[r] ?? 0,
     }));
@@ -174,7 +174,7 @@ export function MatchGraph({ players, timeline, stats }: Props) {
       <MultiLineChart
         series={series}
         timeline={timeline}
-        label={`${RESOURCE_LABEL[byResource]} earned per player`}
+        label={`${resourceLabel(byResource)} earned per player`}
       />
     );
     legend = <SeriesLegend series={series} />;
@@ -188,7 +188,7 @@ export function MatchGraph({ players, timeline, stats }: Props) {
           >
             {RESOURCES.map((r) => (
               <option key={r} value={r}>
-                {RESOURCE_ICON[r]} {RESOURCE_LABEL[r]}
+                {RESOURCE_ICON[r]} {resourceLabel(r)}
               </option>
             ))}
           </select>
@@ -217,7 +217,7 @@ export function MatchGraph({ players, timeline, stats }: Props) {
         <MultiLineChart
           series={series}
           timeline={timeline}
-          label={`Expected ${RESOURCE_LABEL[r]} production`}
+          label={`Expected ${resourceLabel(r)} production`}
         />
       );
       legend = <SeriesLegend series={series} />;
@@ -231,7 +231,7 @@ export function MatchGraph({ players, timeline, stats }: Props) {
           { value: 'all', label: 'All' },
           ...RESOURCES.map((r) => ({
             value: r,
-            label: `${RESOURCE_ICON[r]} ${RESOURCE_LABEL[r]}`,
+            label: `${RESOURCE_ICON[r]} ${resourceLabel(r)}`,
           })),
         ]}
       />
@@ -875,7 +875,7 @@ function CirculationChart({
               rx={2}
             >
               <title>
-                {RESOURCE_LABEL[r]}: {c} produced
+                {resourceLabel(r)}: {c} produced
               </title>
             </rect>
             <text

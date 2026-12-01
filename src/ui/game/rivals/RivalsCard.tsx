@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { RivalsResource, RivalsThemeSet } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
-import { RIVALS_CARDS, type RivalsCardDef } from '@/game/modules/rivals/catalogue';
-import { RV_ICON, RV_KIND_NAME, RV_RESOURCE_NAME, RV_SET_NAME, costParts, costWords } from './rivalsLabels';
+import { RIVALS_CARDS, placementOf, type RivalsCardDef } from '@/game/modules/rivals/catalogue';
+import { RV_ICON, RV_KIND_NAME, RV_PLACEMENT_NAME, RV_RESOURCE_NAME, RV_SET_NAME, costParts, costWords } from './rivalsLabels';
 
 // A resource with its count: "🌲 2".
 export function RvRes({
@@ -28,7 +28,8 @@ export function RvRes({
   );
 }
 
-// The symbols printed on a card: VP, strength, commerce, skill, progress.
+// The symbols printed on a card: VP, strength, commerce, skill, progress,
+// sail and cannon points (the Era of Explorers).
 export function CardPoints({ def }: { def: RivalsCardDef }) {
   const items: Array<[string, number | undefined, string]> = [
     ['★', def.vp, 'victory point'],
@@ -36,6 +37,8 @@ export function CardPoints({ def }: { def: RivalsCardDef }) {
     ['⚖️', def.commerce, 'commerce point'],
     ['🎵', def.skill, 'skill point'],
     ['📖', def.progress, 'progress point'],
+    ['⛵', def.sail, 'sail point'],
+    ['💣', def.cannon, 'cannon point'],
   ];
   const shown = items.filter(([, n]) => (n ?? 0) > 0);
   if (shown.length === 0) return null;
@@ -90,12 +93,20 @@ export function RivalsCardFace({
       <div className="rv-card-head">
         <span className="rv-card-name">{def.name}</span>
         {def.kind !== 'action' && <CostLine cost={cost ?? def.cost} />}
+        {def.extraCost && <span className="rv-cost rv-cost-extra" title={`Also costs ${def.extraCost}`}>+ {def.extraCost}</span>}
       </div>
       <div className="rv-card-meta">
         <span>
           {RV_KIND_NAME[def.kind]}
           {def.unique ? ' (1x)' : ''}
         </span>
+        {/* The second tab (where it goes), on the expansions' cards. */}
+        {def.placement && RV_PLACEMENT_NAME[placementOf(def)] && (
+          <span className="rv-card-tab" title="Where the card goes">
+            {RV_PLACEMENT_NAME[placementOf(def)]}
+            {def.foreign ? ' (foreign)' : ''}
+          </span>
+        )}
         <CardPoints def={def} />
         {set && <span className={`rv-card-set rv-set-${set}`}>{RV_SET_NAME[set]}</span>}
       </div>

@@ -7,8 +7,10 @@ import type {
   RivalsThemeSet,
 } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
-import type { RivalsCardKind } from '@/game/modules/rivals/catalogue';
-import { RIVALS_EVENT_NAMES } from '@/game/modules/rivals/catalogue';
+import type { RivalsCardKind, RivalsPlacement } from '@/game/modules/rivals/catalogue';
+import { RIVALS_CARDS, RIVALS_EVENT_DEFS, RIVALS_EVENT_NAMES } from '@/game/modules/rivals/catalogue';
+import { RIVALS_SETS } from '@/game/modules/rivals/sets/registry';
+import { uiDecisionSummary } from './sets';
 
 // Display names for The Rivals for Catan: the rulebook's words (lumber,
 // wool, grain; forest, pasture, fields…), not the engine's ids.
@@ -40,12 +42,10 @@ export const RV_REGION_NAME: Record<RivalsResource, string> = {
   gold: 'Gold Field',
 };
 
-export const RV_SET_NAME: Record<RivalsThemeSet, string> = {
-  basic: 'Basic Set',
-  eraOfGold: 'Era of Gold',
-  eraOfTurmoil: 'Era of Turmoil',
-  eraOfProgress: 'Era of Progress',
-};
+export const RV_SET_NAME: Record<RivalsThemeSet, string> = Object.fromEntries(RIVALS_SETS.map((s) => [s.id, s.name])) as Record<
+  RivalsThemeSet,
+  string
+>;
 
 export const RV_KIND_NAME: Record<RivalsCardKind, string> = {
   action: 'Action',
@@ -55,6 +55,22 @@ export const RV_KIND_NAME: Record<RivalsCardKind, string> = {
   unitTradeShip: 'Trade ship',
   unitOther: 'Unit',
   regionExpansion: 'Region expansion',
+  unitSage: 'Sage',
+  extraordinarySite: 'Extraordinary site',
+  metropolis: 'Metropolis',
+  marker: 'Marker card',
+};
+
+// The card's second tab: where it goes.
+export const RV_PLACEMENT_NAME: Record<RivalsPlacement, string> = {
+  settlementCity: 'Settlement/City',
+  city: 'City',
+  region: 'Region',
+  road: 'Road',
+  metropolis: 'On a city',
+  marker: 'Marker',
+  sea: 'Sea',
+  none: '',
 };
 
 export const RV_SLOT_NAME: Record<RivalsSlotId, string> = {
@@ -118,19 +134,10 @@ export const RV_EVENT_DIE: Record<RivalsEventDieFace, { icon: string; name: stri
   },
 };
 
-export const RV_EVENT_CARD_TEXT: Record<string, string> = {
-  yule: 'The event deck is rebuilt and the next card is revealed.',
-  feud: "The Strength Advantage holder names 3 of the opponent's buildings; the opponent gives one of them up.",
-  fraternalFeuds:
-    "The Strength Advantage holder looks at the opponent's hand and puts 2 of those cards under draw stacks.",
-  invention: 'Each player takes 1 resource of choice per building with a progress point (at most 2).',
-  tradeShipsRace: 'The player with the most trade ships (at least 1) takes 1 resource of choice; on a tie both do.',
-  travelingMerchant: 'Each player may take up to 2 resources of choice, paying 1 gold for each.',
-  yearOfPlenty: 'Each region beside a Storehouse or an Abbey gains 1 resource.',
-  giftForThePrince: 'Each player receives 1 gold per unit with at least 1 strength point.',
-  riots: 'Each player with units that have strength or commerce points pays 1 gold (2 with 3+ such units) or gives one of them up.',
-  plague: 'Regions beside a city lose 1 resource (unless the city has a Bath House); each Pharmacy pays 1 resource of choice.',
-};
+// Every event card's rules text (each set's `eventDefs`).
+export const RV_EVENT_CARD_TEXT: Record<string, string> = Object.fromEntries(
+  Object.entries(RIVALS_EVENT_DEFS).map(([id, e]) => [id, e.text]),
+);
 
 export function eventCardName(id: string): string {
   return RIVALS_EVENT_NAMES[id] ?? id;
@@ -182,7 +189,22 @@ export const RV_RESOURCE_REASON: Record<RivalsResourceReason, { title: string; t
     title: 'Marketplace',
     text: "The number rolled shows on more of your opponent's regions than yours: take 1 resource their matching regions produce.",
   },
+  card: { title: 'Resources', text: 'Take the resources of your choice.' },
 };
+
+// A card or event card's name.
+export function rvCardOrEventName(id: string | undefined): string {
+  if (!id) return 'Card';
+  return RIVALS_CARDS[id]?.name ?? RIVALS_EVENT_NAMES[id] ?? id;
+}
+
+// A resource decision's title and text (reason 'card': from the card's text).
+export function resourceReasonText(p: Extract<RivalsPending, { kind: 'resources' }>): { title: string; text: string } {
+  if (p.reason !== 'card') return RV_RESOURCE_REASON[p.reason];
+  const def = p.cardId ? RIVALS_CARDS[p.cardId] : undefined;
+  const ev = p.cardId ? RIVALS_EVENT_DEFS[p.cardId] : undefined;
+  return { title: rvCardOrEventName(p.cardId), text: def?.text ?? ev?.text ?? RV_RESOURCE_REASON.card.text };
+}
 
 const LOSE_REASON: Record<'archer' | 'pirateShip' | 'feud' | 'riots', string> = {
   archer: 'Archer',
@@ -191,18 +213,22 @@ const LOSE_REASON: Record<'archer' | 'pirateShip' | 'feud' | 'riots', string> = 
   riots: 'Riots',
 };
 
+export function loseReasonName(p: Extract<RivalsPending, { kind: 'loseCard' }>): string {
+  return p.reason === 'card' ? rvCardOrEventName(p.cardId) : LOSE_REASON[p.reason];
+}
+
 // What a decision is about, in a few words — shown to everyone (it names
 // no hidden card).
 export function pendingSummary(p: RivalsPending): string {
   switch (p.kind) {
     case 'resources':
       return p.fromPlayer
-        ? `taking resources from the opponent (${RV_RESOURCE_REASON[p.reason].title})`
-        : `choosing resources (${RV_RESOURCE_REASON[p.reason].title})`;
+        ? `taking resources from the opponent (${resourceReasonText(p).title})`
+        : `choosing resources (${resourceReasonText(p).title})`;
     case 'loseCard':
       return p.payGold
-        ? `paying ${p.payGold} gold or giving up a unit (${LOSE_REASON[p.reason]})`
-        : `choosing a card to give up (${LOSE_REASON[p.reason]})`;
+        ? `paying ${p.payGold} gold or giving up a unit (${loseReasonName(p)})`
+        : `choosing a card to give up (${loseReasonName(p)})`;
     case 'feudSelect':
       return "naming 3 of the opponent's buildings (Feud)";
     case 'handPick':
@@ -217,6 +243,10 @@ export function pendingSummary(p: RivalsPending): string {
       return 'arranging their regions';
     case 'placeRegions':
       return 'placing their new settlement’s 2 regions';
+    case 'duelSet':
+      return 'choosing a Theme Set for the Duel';
+    case 'set':
+      return uiDecisionSummary(p) ?? `deciding (${rvCardOrEventName(p.cardId)})`;
   }
 }
 
@@ -233,5 +263,7 @@ export function loseReasonText(p: Extract<RivalsPending, { kind: 'loseCard' }>):
       return p.payGold
         ? `Riots: pay ${p.payGold} gold, or give up one of your units with strength or commerce points (it ${where}).`
         : `Riots: you can't pay the gold — give up one of your units with strength or commerce points (it ${where}).`;
+    case 'card':
+      return `${rvCardOrEventName(p.cardId)}: choose one of these cards to give up${p.payGold ? ` (or pay ${p.payGold} gold)` : ''}. It ${where}.`;
   }
 }

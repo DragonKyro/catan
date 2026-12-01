@@ -2,10 +2,10 @@ import type {
   Action,
   GameState,
   PlayerId,
+  RivalsLocation,
   RivalsPrincipality,
   RivalsRegion,
   RivalsResource,
-  RivalsSiteRef,
   RivalsSlotId,
   RivalsThemeSet,
 } from '@/game/types';
@@ -13,11 +13,16 @@ import { RIVALS_RESOURCES } from '@/game/types';
 import { applyAction } from '@/game/engine';
 import { RIVALS_CARDS, type RivalsCardDef } from '@/game/modules/rivals/catalogue';
 import {
+  brigandAttackOn,
+  brigandCounted,
   canAffordRivals,
   hasPrincipalityCard,
   opponentOf,
-  placedCardsOf,
+  ownCards,
+  regionsBesideLocation,
   rivalsResourcesOf,
+  rivalsThemeSetsInPlay,
+  storageCapacity,
   storageRoom,
   type RivalsGame,
 } from '@/game/modules/rivals/state';
@@ -69,24 +74,26 @@ export function isTopSlot(slot: RivalsSlotId): boolean {
   return slot === 'above' || slot === 'above2';
 }
 
-// Regions a card at `site` touches (Rulebook p. 9: a city's extra sites
-// touch the same two regions).
-export function regionsAt(p: RivalsPrincipality, site: RivalsSiteRef): RivalsRegion[] {
-  const regs = isTopSlot(site.slot) ? p.topRegions : p.bottomRegions;
-  return [regs[site.settlementIndex], regs[site.settlementIndex + 1]].filter((r): r is RivalsRegion => !!r);
+// Regions a card at `loc` touches (Rulebook p. 9: a city's extra sites
+// touch the same two regions; a region expansion its own region; a road
+// complement the two beside its road).
+export function regionsAt(p: RivalsPrincipality, loc: RivalsLocation): RivalsRegion[] {
+  return regionsBesideLocation(p, loc)
+    .map(({ row, index }) => (row === 'top' ? p.topRegions : p.bottomRegions)[index])
+    .filter((r): r is RivalsRegion => !!r);
 }
 
 // Production boosters beside each region (by row and index).
 export function boostCounts(p: RivalsPrincipality): { top: number[]; bottom: number[] } {
   const top = p.topRegions.map(() => 0);
   const bottom = p.bottomRegions.map(() => 0);
-  for (const x of placedCardsOf(p)) {
+  for (const x of ownCards(p)) {
     const boost = x.def.boostResource;
     if (!boost) continue;
-    const row = isTopSlot(x.slot) ? top : bottom;
-    const regs = isTopSlot(x.slot) ? p.topRegions : p.bottomRegions;
-    for (const i of [x.settlementIndex, x.settlementIndex + 1]) {
-      if (regs[i]?.resource === boost) row[i] = (row[i] ?? 0) + 1;
+    for (const { row: name, index } of regionsBesideLocation(p, x.loc)) {
+      const row = name === 'top' ? top : bottom;
+      const regs = name === 'top' ? p.topRegions : p.bottomRegions;
+      if (regs[index]?.resource === boost) row[index] = (row[index] ?? 0) + 1;
     }
   }
   return { top, bottom };
@@ -107,45 +114,21 @@ export function productionRates(p: RivalsPrincipality): Res {
 }
 
 export function capacity(p: RivalsPrincipality, r: RivalsResource): number {
-  let n = 0;
-  for (const reg of [...p.topRegions, ...p.bottomRegions]) {
-    if (reg.resource === r) n += 3;
-    if (r === 'gold' && reg.goldCache !== undefined) n += 3;
-  }
-  return n;
+  return storageCapacity(p, r);
 }
 
 export function room(p: RivalsPrincipality, r: RivalsResource): number {
   return storageRoom(p, r);
 }
 
-// Resources the Brigand Attack would count (the engine's rule: regions
-// beside a Storehouse and the Gold Cache don't count).
+// Resources the Brigand Attack would count (the engine's rule).
 export function brigandCount(p: RivalsPrincipality): number {
-  const safeTop = new Set<number>();
-  const safeBottom = new Set<number>();
-  for (const x of placedCardsOf(p)) {
-    if (x.def.id !== 'storehouse') continue;
-    const set = isTopSlot(x.slot) ? safeTop : safeBottom;
-    set.add(x.settlementIndex);
-    set.add(x.settlementIndex + 1);
-  }
-  let n = 0;
-  p.topRegions.forEach((reg, i) => {
-    if (!safeTop.has(i)) n += reg.stored;
-  });
-  p.bottomRegions.forEach((reg, i) => {
-    if (!safeBottom.has(i)) n += reg.stored;
-  });
-  return n;
+  return brigandCounted(p);
 }
 
 // Gold and wool the Brigand Attack would take now.
 export function brigandLoss(p: RivalsPrincipality): number {
-  if (brigandCount(p) <= 7) return 0;
-  return [...p.topRegions, ...p.bottomRegions]
-    .filter((r) => r.resource === 'gold' || r.resource === 'sheep')
-    .reduce((n, r) => n + r.stored, 0);
+  return brigandAttackOn(p)[1];
 }
 
 export function cardDef(cardId: string): RivalsCardDef | undefined {
@@ -153,8 +136,7 @@ export function cardDef(cardId: string): RivalsCardDef | undefined {
 }
 
 export function scenarioHas(v: RivalsView, set: RivalsThemeSet): boolean {
-  const id = v.state.rivals.scenarioId;
-  return id === set || id === 'duelOfThePrinces';
+  return rivalsThemeSetsInPlay(v.state).includes(set);
 }
 
 export function hasCard(p: RivalsPrincipality, cardId: string): boolean {

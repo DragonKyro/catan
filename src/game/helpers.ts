@@ -65,6 +65,10 @@ export function getActingPlayerId(state: GameState): PlayerId {
   // (an opponent answering an attack, the Theme Games' set-up, …).
   const rivalsPending = state.rivals?.pending?.[0];
   if (rivalsPending) return rivalsPending.playerId;
+  // Catan: Starfarers: whoever owes the decision at the head of the queue
+  // (an encounter answer, a resource to give, a Glorious Donation, …).
+  const sfPending = state.phase === 'sfDecision' ? state.starfarers?.pending?.[0] : undefined;
+  if (sfPending) return sfPending.playerId;
   if (state.phase === 'discard' && state.discardState) {
     const required = state.discardState.required;
     for (const id of state.playerOrder) {

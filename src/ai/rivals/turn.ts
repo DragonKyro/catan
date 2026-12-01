@@ -1,21 +1,23 @@
 import type {
   Action,
   RivalsBuildCenterAction,
+  RivalsLocation,
   RivalsPlayCardAction,
   RivalsResource,
   RivalsSiteRef,
   RivalsThemeSet,
 } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
-import { RIVALS_CARDS, RIVALS_CENTER_COSTS } from '@/game/modules/rivals/catalogue';
+import { RIVALS_CARDS, RIVALS_CENTER_COSTS, placementOf as placementOfCard } from '@/game/modules/rivals/catalogue';
 import { rivalsMustReplenish, rivalsRequirementIssue } from '@/game/modules/rivals';
+import { arsonistTargets } from '@/game/modules/rivals/sets/eraOfTurmoil/rules';
 import {
   countPrincipalityCard,
   exchangePickCost,
   handLimit,
-  isRivalsBuilding,
+  isSiteLocation,
   largestRegionRoom,
-  legalSlotsForCard,
+  legalLocationsForCard,
   placedCardsOf,
   rivalsResourcesOf,
   skillPoints,
@@ -67,6 +69,7 @@ import {
   unseenPool,
   vpGain,
 } from './value';
+import { aiActionPlays, aiEndOfTurnMove, aiMainMoves, aiPreRoll } from './sets';
 
 // The Rivals AI's own turn. Before the roll: Brigitta / Reiner when they pay.
 // The Action phase is a priority tree (every move checked by the reducer):
@@ -138,6 +141,9 @@ export function preRollAction(v: RivalsView, rollDice: () => [number, number]): 
     const a: Action = { type: 'rivalsPlayCard', playerId: me, cardId: 'reiner' };
     if (isLegal(state, a)) return a;
   }
+  // The expansions' own moves before the roll.
+  const extra = aiPreRoll(v);
+  if (extra && isLegal(state, extra)) return extra;
   return { type: 'rollDice', playerId: me, dice: rollDice() };
 }
 
@@ -182,15 +188,15 @@ function city(v: RivalsView): RivalsBuildCenterAction | null {
   return { type: 'rivalsBuildCenter', playerId: v.me, kind: 'city', settlementIndex: idx };
 }
 
-// Build an expansion card with the extra choices some of them take.
-function playExpansion(v: RivalsView, cardId: string, fromFaceUp: boolean, site: RivalsSiteRef): RivalsPlayCardAction {
+// Build an expansion card with the extra choices some of them take (a
+// building site as settlementIndex / slot, any other place as `location`).
+function playExpansion(v: RivalsView, cardId: string, fromFaceUp: boolean, site: RivalsLocation): RivalsPlayCardAction {
   const def = RIVALS_CARDS[cardId]!;
   const a: RivalsPlayCardAction = {
     type: 'rivalsPlayCard',
     playerId: v.me,
     cardId,
-    settlementIndex: site.settlementIndex,
-    slot: site.slot,
+    ...(isSiteLocation(site) ? { settlementIndex: site.settlementIndex, slot: site.slot } : { location: site }),
     ...(fromFaceUp ? { fromFaceUp: true } : {}),
   };
   const discount = discountPick(v, def);
@@ -226,7 +232,7 @@ function goldCacheAction(v: RivalsView): RivalsPlayCardAction | null {
   const rows = [
     ...v.p.topRegions.map((r, i) => ({ r, row: 'top' as const, i })),
     ...v.p.bottomRegions.map((r, i) => ({ r, row: 'bottom' as const, i })),
-  ].filter((x) => x.r.goldCache === undefined);
+  ].filter((x) => !x.r.expansion);
   const pick = rows.find((x) => x.r.resource === 'gold') ?? rows[0];
   if (!pick) return null;
   return { type: 'rivalsPlayCard', playerId: v.me, cardId: 'goldCache', regionRow: pick.row, regionIndex: pick.i };
@@ -383,22 +389,24 @@ function actionCardPlays(v: RivalsView, wants: Wants): Array<{ action: RivalsPla
         if (n > 0) out.push({ action: base, value: sumDesire(Array<RivalsResource>(n).fill(r)) - (n < 2 ? 1 : 0) });
         break;
       }
-      default:
+      default: {
+        // The expansions' action cards: their set's AI (src/ai/rivals/sets/).
+        for (const play of aiActionPlays(v, id, wants, base) ?? []) {
+          if (play.action.type === 'rivalsPlayCard') out.push({ action: play.action, value: play.value });
+        }
         break;
+      }
     }
   }
   return out;
 }
 
-function arsonistTarget(v: RivalsView): { site: RivalsSiteRef; value: number } | null {
+function arsonistTarget(v: RivalsView): { site: RivalsLocation; value: number } | null {
   const ov = opponentView(v);
-  let best: { site: RivalsSiteRef; value: number } | null = null;
-  for (const x of placedCardsOf(v.o)) {
-    if (!isRivalsBuilding(x.def)) continue;
-    const node = v.o.settlements[x.settlementIndex]!;
-    if (Object.values(node.slots).some((pl) => pl?.cardId === 'fireBrigade')) continue;
-    const site = { settlementIndex: x.settlementIndex, slot: x.slot };
-    const value = keepValue(ov, site);
+  let best: { site: RivalsLocation; value: number } | null = null;
+  for (const site of arsonistTargets(v.state, v.me)) {
+    // (Their foreign building in our own principality: rid ourselves of it.)
+    const value = site.in === v.me ? 1.5 : keepValue(ov, site);
     if (!best || value > best.value) best = { site, value };
   }
   return best;
@@ -447,10 +455,12 @@ function removalFor(v: RivalsView, wants: Wants): Action | null {
   for (const ref of v.p.hand) {
     const def = RIVALS_CARDS[ref.cardId];
     if (!def || def.kind === 'action' || def.kind === 'regionExpansion') continue;
+    // (Only cards for building sites: freeing a site makes room.)
+    if (def.foreign || !['settlementCity', 'city'].includes(placementOfCard(def))) continue;
     if (def.unique && placedCardsOf(v.p).some((x) => x.def.id === def.id)) continue;
     if (def.requiresBuilding && !def.requiresBuilding.some((b) => placedCardsOf(v.p).some((x) => x.def.id === b || x.placed.underneath === b))) continue;
-    if (def.id === 'townHall') continue;
-    if (legalSlotsForCard(v.p, def).length > 0) continue;
+    if (def.onCard) continue;
+    if (legalLocationsForCard(v.state, v.me, def).length > 0) continue;
     const cost = def.cost;
     if (!canPay(v.p, cost)) continue;
     const big = vpGain(v.p, def) > 0;
@@ -559,6 +569,11 @@ export function mainAction(v: RivalsView): Action {
     .filter((x) => x.value >= 1.0)
     .sort((a, b) => b.value - a.value);
   for (const x of plays) {
+    const a = try1(x.action);
+    if (a) return a;
+  }
+  // The expansions' other moves (card abilities, the sets' own moves).
+  for (const x of aiMainMoves(v, wants).filter((m) => m.value >= 1.0).sort((a, b) => b.value - a.value)) {
     const a = try1(x.action);
     if (a) return a;
   }
@@ -754,5 +769,6 @@ export function endOfTurnAction(v: RivalsView): Action {
       if (isLegal(state, b)) return b;
     }
   }
-  return exchangeAction(v) ?? { type: 'endTurn', playerId: me };
+  // (Then the sets' own end-of-turn moves: Odin's Fountain's second exchange.)
+  return exchangeAction(v) ?? aiEndOfTurnMove(v) ?? { type: 'endTurn', playerId: me };
 }

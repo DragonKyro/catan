@@ -6,6 +6,9 @@ import { Board } from './Board';
 import { RivalsBoard } from './rivals/RivalsBoard';
 import { RivalsHandStrip } from './rivals/RivalsHandStrip';
 import { RivalsPlayersPanel } from './rivals/RivalsPlayersPanel';
+import { StarfarersBoard } from './starfarers/StarfarersBoard';
+import { StarfarersHandStrip, StarfarersPlayersPanel, StarfarersSupplyPanel } from './starfarers/art/panels';
+import { StarfarersCostSheet } from './starfarers/art/CostSheet';
 import { AIDriver } from './AIDriver';
 import { TurnTimer } from './TurnTimer';
 import { ConnectionStatusOverlay } from './ConnectionStatusOverlay';
@@ -120,7 +123,13 @@ export function GameView() {
       <BoardAnimations />
 
       <main className="gameview-board">
-        {game.rivals ? <RivalsBoard /> : <Board />}
+        {game.rivals ? (
+          <RivalsBoard />
+        ) : game.starfarers || game.starfarersDuel ? (
+          <StarfarersBoard />
+        ) : (
+          <Board />
+        )}
         <div className="gameview-dice-overlay">
           <GameClock />
           {/* Rivals shows its production / event dice in the center row. */}
@@ -162,11 +171,16 @@ export function GameView() {
             >
               💰
             </button>
-            {showCosts && <CostCheatsheet onClose={() => setShowCosts(false)} />}
+            {showCosts &&
+              (game.starfarers || game.starfarersDuel ? (
+                <StarfarersCostSheet onClose={() => setShowCosts(false)} />
+              ) : (
+                <CostCheatsheet onClose={() => setShowCosts(false)} />
+              ))}
           </div>
           )}
-          {/* Explorers & Pirates has no development cards. */}
-          {!game.explorersPirates && !game.rivals && (
+          {/* Explorers & Pirates and Starfarers have no development cards. */}
+          {!game.explorersPirates && !game.rivals && !game.starfarers && !game.starfarersDuel && (
           <div className="gameview-topctrl-pop">
             <button
               type="button"
@@ -243,7 +257,13 @@ export function GameView() {
           place (it has its own buttons) and the strip grows to fit it: the
           board above shrinks a little but stays in full view. */}
       <section className={`gameview-bottom${composingTrade ? ' is-trading' : ''}`}>
-        {game.rivals ? <RivalsHandStrip /> : <HandPanel />}
+        {game.rivals ? (
+          <RivalsHandStrip />
+        ) : game.starfarers || game.starfarersDuel ? (
+          <StarfarersHandStrip />
+        ) : (
+          <HandPanel />
+        )}
         {composingTrade ? (
           <div className="gameview-trade-compose">
             {tradeDialog}
@@ -269,8 +289,14 @@ export function GameView() {
           </button>
         </div>
         <SidePanelTabs showChat={isOnline} />
-        {game.rivals ? <RivalsPlayersPanel /> : <OpponentPanel />}
-        {!game.rivals && <BankPanel />}
+        {game.rivals ? (
+          <RivalsPlayersPanel />
+        ) : game.starfarers || game.starfarersDuel ? (
+          <StarfarersPlayersPanel />
+        ) : (
+          <OpponentPanel />
+        )}
+        {game.starfarers ? <StarfarersSupplyPanel /> : !game.rivals && !game.starfarersDuel && <BankPanel />}
       </aside>
 
       {error && (

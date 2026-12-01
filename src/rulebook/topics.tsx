@@ -14,6 +14,7 @@ import { CITIES_AND_KNIGHTS_TOPICS } from './citiesAndKnights/topics';
 import { TRADERS_TOPICS } from './traders/topics';
 import { EXPLORERS_PIRATES_TOPICS } from './explorersPirates/topics';
 import { RIVALS_TOPICS } from './rivals/topics';
+import { STARFARERS_TOPICS } from './starfarers/topics';
 
 export interface Topic {
   id: string;
@@ -325,5 +326,8 @@ export const TOPICS: Topic[] = [
   ),
   ...RIVALS_TOPICS.map((t, i) =>
     i === 0 ? { ...t, section: 'The Rivals for Catan' } : t,
+  ),
+  ...STARFARERS_TOPICS.map((t, i) =>
+    i === 0 ? { ...t, section: 'Catan: Starfarers & Starfarers Duel' } : t,
   ),
 ];

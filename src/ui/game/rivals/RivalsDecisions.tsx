@@ -1,27 +1,31 @@
 import { useState } from 'react';
-import type { PlayerId, RivalsPending, RivalsResource, RivalsSiteRef } from '@/game/types';
+import type { PlayerId, RivalsLocation, RivalsPending, RivalsResource, RivalsThemeSet } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
 import { RIVALS_CARDS } from '@/game/modules/rivals/catalogue';
-import { rivalsResourcesOf, type RivalsGame } from '@/game/modules/rivals/state';
+import { RIVALS_SET_DATA } from '@/game/modules/rivals/sets/registry';
+import { cardAtLocation, rivalsResourcesOf, type RivalsGame } from '@/game/modules/rivals/state';
+import { uiDecision } from './sets';
 import { DialogShell } from '@/ui/shared/DialogShell';
 import { Button } from '@/ui/shared/Button';
 import { sendRivals, useBoardPick } from './rivalsUi';
 import {
   buildingSites,
   cardNameAt,
+  locKey,
   matchingStacks,
-  parseSiteKey,
+  parseLocKey,
   regionKey,
   roomOf,
-  siteKey,
   siteLabel,
 } from './rivalsRules';
 import { RivalsCardBack, RivalsCardFace, RivalsResourcePicker, RvRes } from './RivalsCard';
 import {
   RV_REGION_NAME,
-  RV_RESOURCE_REASON,
   eventCardName,
+  loseReasonName,
   loseReasonText,
+  resourceReasonText,
+  rvCardOrEventName,
   stackLabel,
 } from './rivalsLabels';
 
@@ -50,7 +54,50 @@ export function RivalsDecisionPanel({ game, head }: { game: RivalsGame; head: Ri
       return <ArrangeRegionsDecision game={game} head={head} />;
     case 'placeRegions':
       return <PlaceRegionsDecision game={game} head={head} />;
+    case 'duelSet':
+      return <DuelSetDecision game={game} head={head} />;
+    default: {
+      // A Theme Set's own decision: its prompt from the UI registry (./sets).
+      const Prompt = uiDecision(head);
+      if (Prompt) return <Prompt game={game} head={head} />;
+      return (
+        <DialogShell title={head.kind === 'set' ? rvCardOrEventName(head.cardId) : 'Decision'}>
+          <p className="rv-prompt-text">This decision has no prompt yet.</p>
+        </DialogShell>
+      );
+    }
   }
+}
+
+// The Duel of the Princes: choose a Theme Set (the third is drawn by lot).
+function DuelSetDecision({ game, head }: { game: RivalsGame; head: Extract<RivalsPending, { kind: 'duelSet' }> }) {
+  const [set, setSet] = useState<RivalsThemeSet | null>(null);
+  const chosen = game.rivals.themeSets ?? [];
+  return (
+    <DialogShell
+      title="The Duel of the Princes"
+      footer={
+        <Button variant="primary" disabled={!set} onClick={() => set && sendRivals({ type: 'rivalsChoose', playerId: head.playerId, set })}>
+          {set ? `Choose ${RIVALS_SET_DATA[set].fullName}` : 'Choose a Theme Set'}
+        </Button>
+      }
+    >
+      <p className="rv-prompt-text">
+        Choose 1 Theme Set for this Duel{chosen.length > 0 ? ` (your opponent chose ${chosen.map((c) => RIVALS_SET_DATA[c].fullName).join(', ')})` : ' — your opponent chooses another'};
+        the third is drawn by lot from the rest. Their cards without a half moon join the Basic Set&rsquo;s.
+      </p>
+      <ul className="rv-option-list">
+        {head.options.map((id) => (
+          <li key={id}>
+            <button type="button" className={`rv-option${set === id ? ' is-on' : ''}`} aria-pressed={set === id} onClick={() => setSet(id)}>
+              <strong>{RIVALS_SET_DATA[id].fullName}</strong>
+              <span className="rv-option-sub">{RIVALS_SET_DATA[id].themeGame?.description}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </DialogShell>
+  );
 }
 
 // A new settlement's 2 regions are face up in their column: keep them as
@@ -106,9 +153,12 @@ function ResourcesDecision({ game, head }: { game: RivalsGame; head: Extract<Riv
   const caps = Object.fromEntries(
     types.map((r) => [r, theirs ? Math.min(theirs[r], room[r]) : room[r]]),
   ) as Partial<Record<RivalsResource, number>>;
-  const reason = RV_RESOURCE_REASON[head.reason];
+  const reason = resourceReasonText(head);
   const range = head.min === head.count ? `${head.count}` : `${head.min}–${head.count}`;
   const ok = picks.length >= head.min && picks.length <= head.count;
+  // (Room can run out before the decision comes up — e.g. an event filled the
+  // regions: nothing can be stored, so it's simply lost.)
+  const noRoom = !head.fromPlayer && types.every((r) => (caps[r] ?? 0) === 0);
   const gold = rivalsResourcesOf(me).gold;
   const send = (resources: RivalsResource[]) =>
     sendRivals({ type: 'rivalsChoose', playerId: head.playerId, resources });
@@ -117,8 +167,11 @@ function ResourcesDecision({ game, head }: { game: RivalsGame; head: Extract<Riv
       title={reason.title}
       footer={
         <>
-          {head.min === 0 && (
-            <Button onClick={() => send([])} title="Take nothing">
+          {(head.min === 0 || noRoom) && (
+            <Button
+              onClick={() => send(head.min > 0 ? Array<RivalsResource>(head.min).fill(types[0]!) : [])}
+              title={head.min > 0 ? 'None of your regions has room left: the resource is lost' : 'Take nothing'}
+            >
               Take nothing
             </Button>
           )}
@@ -158,7 +211,7 @@ function SiteList({
 }: {
   game: RivalsGame;
   owner: PlayerId;
-  sites: RivalsSiteRef[];
+  sites: RivalsLocation[];
   selected: string[];
   onToggle: (key: string) => void;
 }) {
@@ -166,8 +219,8 @@ function SiteList({
   return (
     <ul className="rv-option-list">
       {sites.map((s) => {
-        const k = siteKey(s);
-        const def = RIVALS_CARDS[p.settlements[s.settlementIndex]?.slots[s.slot]?.cardId ?? ''];
+        const k = locKey(s);
+        const def = RIVALS_CARDS[cardAtLocation(p, s)?.cardId ?? ''];
         return (
           <li key={k}>
             <button
@@ -189,13 +242,13 @@ function SiteList({
 
 function LoseCardDecision({ game, head }: { game: RivalsGame; head: Extract<RivalsPending, { kind: 'loseCard' }> }) {
   const [chosen, setChosen] = useState<string | null>(null);
-  const keys = head.options.map(siteKey);
+  const keys = head.options.map(locKey);
   useBoardPick(head.playerId, keys, chosen ? [chosen] : [], (k) => setChosen(k));
   const p = game.rivals.principalities[head.playerId]!;
   const gold = rivalsResourcesOf(p).gold;
   return (
     <DialogShell
-      title={head.reason === 'riots' ? 'Riots' : head.reason === 'feud' ? 'Feud' : head.reason === 'archer' ? 'Archer' : 'Pirate Ship'}
+      title={loseReasonName(head)}
       footer={
         <>
           {head.payGold !== undefined && (
@@ -210,10 +263,10 @@ function LoseCardDecision({ game, head }: { game: RivalsGame; head: Extract<Riva
             variant="primary"
             disabled={!chosen}
             onClick={() =>
-              chosen && sendRivals({ type: 'rivalsChoose', playerId: head.playerId, site: parseSiteKey(chosen) })
+              chosen && sendRivals({ type: 'rivalsChoose', playerId: head.playerId, site: parseLocKey(chosen) })
             }
           >
-            {chosen ? `Give up ${cardNameAt(p, parseSiteKey(chosen))}` : 'Pick a card'}
+            {chosen ? `Give up ${cardNameAt(p, parseLocKey(chosen))}` : 'Pick a card'}
           </Button>
         </>
       }
@@ -231,7 +284,7 @@ function FeudSelectDecision({ game, head }: { game: RivalsGame; head: Extract<Ri
   const [chosen, setChosen] = useState<string[]>([]);
   const toggle = (k: string) =>
     setChosen((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : cur.length >= want ? cur : [...cur, k]));
-  useBoardPick(head.victimId, all.map(siteKey), chosen, toggle);
+  useBoardPick(head.victimId, all.map(locKey), chosen, toggle);
   return (
     <DialogShell
       title="Feud"
@@ -240,7 +293,7 @@ function FeudSelectDecision({ game, head }: { game: RivalsGame; head: Extract<Ri
           variant="primary"
           disabled={chosen.length !== want}
           onClick={() =>
-            sendRivals({ type: 'rivalsChoose', playerId: head.playerId, sites: chosen.map(parseSiteKey) })
+            sendRivals({ type: 'rivalsChoose', playerId: head.playerId, sites: chosen.map(parseLocKey) })
           }
         >
           Name {chosen.length}/{want}

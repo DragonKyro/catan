@@ -66,6 +66,12 @@ import {
 } from './modules/rivals/catalogue';
 import { initialRivalsState } from './modules/rivals/init';
 import { syncPlayerFromPrincipality } from './modules/rivals/state';
+import {
+  DEFAULT_STARFARERS_SCENARIO_ID,
+  STARFARERS_EXPANSION_ID,
+  getStarfarersScenario,
+} from './modules/starfarers/constants';
+import { initialStarfarersDuelState, initialStarfarersState } from './modules/starfarers/init';
 import { shuffle } from './rng';
 import { emptyBank, bankFull } from './resources';
 import { emptyCommodities, commoditiesFull } from './commodities';
@@ -225,6 +231,19 @@ export function createGame(opts: CreateGameOptions): GameState {
   const hasTraders = expansions.includes(TRADERS_EXPANSION_ID);
   const hasExplorers = expansions.includes(EXPLORERS_PIRATES_EXPANSION_ID);
   const hasRivals = expansions.includes(RIVALS_EXPANSION_ID);
+  const hasStarfarers = expansions.includes(STARFARERS_EXPANSION_ID);
+
+  if (hasStarfarers) {
+    const sfSc = getStarfarersScenario(opts.settings?.starfarersScenarioId);
+    if (numPlayers < sfSc.minPlayers || numPlayers > sfSc.maxPlayers) {
+      throw new Error(
+        `Starfarers scenario "${sfSc.name}" supports ${sfSc.minPlayers}-${sfSc.maxPlayers} players (got ${numPlayers}).`,
+      );
+    }
+    if (expansions.length > 1) {
+      throw new Error('Catan: Starfarers cannot be combined with other expansions.');
+    }
+  }
 
   // The Rivals for Catan is a standalone 2-player card game.
   if (hasRivals) {
@@ -318,7 +337,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   // Base-game maps tied to (or ruled out by) an expansion: the C&K first-game
   // board needs C&K; Gold Rush / Volcano can't be played with it.
   const baseMap =
-    !customMap && !hasTraders && !hasExplorers && !hasRivals && !expansions.includes(SEAFARERS_EXPANSION_ID)
+    !customMap && !hasTraders && !hasExplorers && !hasRivals && !hasStarfarers && !expansions.includes(SEAFARERS_EXPANSION_ID)
       ? getBaseScenario(baseScenarioId)
       : undefined;
   if (baseMap && !baseScenarioAllowed(baseMap, expansions)) {
@@ -333,6 +352,7 @@ export function createGame(opts: CreateGameOptions): GameState {
   }
   const scenarioVp = ((): number | undefined => {
     if (customMap) return customMap.defaultVpToWin;
+    if (hasStarfarers) return getStarfarersScenario(opts.settings?.starfarersScenarioId).defaultVpToWin;
     if (hasRivals) return getRivalsScenario(opts.settings?.rivalsScenarioId).defaultVpToWin;
     if (hasExplorers) return getEpScenario(opts.settings?.explorersPiratesScenarioId).defaultVpToWin;
     if (hasTraders) {
@@ -398,6 +418,13 @@ export function createGame(opts: CreateGameOptions): GameState {
     ...(hasRivals
       ? {
           rivalsScenarioId: getRivalsScenario(opts.settings?.rivalsScenarioId).id ?? DEFAULT_RIVALS_SCENARIO_ID,
+          ...(opts.settings?.rivalsDuelRandomSets ? { rivalsDuelRandomSets: true } : {}),
+        }
+      : {}),
+    ...(hasStarfarers
+      ? {
+          starfarersScenarioId:
+            getStarfarersScenario(opts.settings?.starfarersScenarioId).id ?? DEFAULT_STARFARERS_SCENARIO_ID,
         }
       : {}),
   };
@@ -760,7 +787,30 @@ export function createGame(opts: CreateGameOptions): GameState {
 
   let rivals: GameState['rivals'];
   if (hasRivals) {
-    [rivals, rng] = initialRivalsState(settings.rivalsScenarioId, playerOrder, rng);
+    [rivals, rng] = initialRivalsState(settings.rivalsScenarioId, playerOrder, rng, { duelRandomSets: settings.rivalsDuelRandomSets });
+    devCardDeck = [];
+    robberActive = false;
+  }
+
+  let starfarers: GameState['starfarers'];
+  let starfarersDuel: GameState['starfarersDuel'];
+  if (hasStarfarers) {
+    if (settings.starfarersScenarioId === 'starfarersDuel') {
+      [starfarersDuel, rng] = initialStarfarersDuelState(playerOrder, rng);
+    } else {
+      const [sfState, sfHands, nextRng] = initialStarfarersState(
+        settings.starfarersScenarioId,
+        playerOrder,
+        rng,
+        Object.fromEntries(players.map((p) => [p.id, p.color])),
+      );
+      starfarers = sfState;
+      rng = nextRng;
+      for (let i = 0; i < players.length; i++) {
+        const pid = players[i]!.id;
+        players[i] = { ...players[i]!, resources: sfHands[pid] ?? players[i]!.resources };
+      }
+    }
     devCardDeck = [];
     robberActive = false;
   }
@@ -772,9 +822,12 @@ export function createGame(opts: CreateGameOptions): GameState {
     players,
     playerOrder,
     currentPlayerIndex: 0,
-    // Beginner boards and Rivals for Catan start at the first roll; everything
+    // Beginner boards, Rivals, and Starfarers start at the first roll; everything
     // else places its starting pieces in the setup rounds.
-    ...(startingSetup || rivals
+    // Starfarers at 5-6 players places its starting pieces in its own set-up rounds.
+    ...(starfarers?.setup
+      ? { phase: 'sfSetup' as const }
+      : startingSetup || rivals || starfarers || starfarersDuel
       ? { phase: 'rollOrPlayKnight' as const }
       : {
           phase: 'setupRound1' as const,
@@ -861,6 +914,25 @@ export function createGame(opts: CreateGameOptions): GameState {
     ...(rivals
       ? {
           rivals,
+          noLongestRoad: true,
+          noLargestArmy: true,
+        }
+      : {}),
+    ...(starfarers
+      ? {
+          starfarers,
+          supplyTradeRate: 3,
+          noLongestRoad: true,
+          noLargestArmy: true,
+        }
+      : {}),
+    ...(starfarersDuel
+      ? {
+          starfarersDuel,
+          // Starfarers Duel opens with each player secretly choosing their two
+          // starting modules (`starfarersDuel.choice`).
+          phase: 'sfdChoice' as const,
+          turnHolderIndex: 0,
           noLongestRoad: true,
           noLargestArmy: true,
         }

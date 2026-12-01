@@ -71,7 +71,11 @@ export function NewGame({ onBack }: Props = {}) {
   const scenario = activeScenario(expansions);
   // Seafarers, T&B and Explorers & Pirates bring their own boards.
   const usesBaseMap =
-    !expansions.seafarers && !expansions.traders && !expansions.explorersPirates && !expansions.rivals;
+    !expansions.seafarers &&
+    !expansions.traders &&
+    !expansions.explorersPirates &&
+    !expansions.rivals &&
+    !expansions.starfarers;
   // Fun Maps and Cities & Knights bring their own seat limits.
   const isFunMap =
     scenario.kind === 'base' &&
@@ -149,6 +153,12 @@ export function NewGame({ onBack }: Props = {}) {
           !customMap && expansions.rivals
             ? expansions.rivalsScenarioId
             : undefined,
+        rivalsDuelRandomSets:
+          !customMap && expansions.rivals && expansions.rivalsDuelRandomSets ? true : undefined,
+        starfarersScenarioId:
+          !customMap && expansions.starfarers
+            ? expansions.starfarersScenarioId
+            : undefined,
         // The Friendly Robber (any game with a robber) and, with a T&B
         // scenario, its other variants; balanced dice with any game.
         tradersVariants,
@@ -204,7 +214,10 @@ export function NewGame({ onBack }: Props = {}) {
   const previewBaseScenarioId = usesBaseMap ? expansions.baseScenarioId : undefined;
   const previewCaption = customMap
     ? `${customMap.name} (${numPlayers}p)`
-    : scenario.kind === 'traders' || scenario.kind === 'explorersPirates' || scenario.kind === 'rivals'
+    : scenario.kind === 'traders' ||
+        scenario.kind === 'explorersPirates' ||
+        scenario.kind === 'rivals' ||
+        scenario.kind === 'starfarers'
       ? `${scenario.name} (${numPlayers}p)`
       : isFunMap
         ? `${scenario.name} (${numPlayers}p)`
@@ -426,6 +439,9 @@ export function NewGame({ onBack }: Props = {}) {
           }
           rivalsScenarioId={
             expansions.rivals ? expansions.rivalsScenarioId : undefined
+          }
+          starfarersScenarioId={
+            expansions.starfarers ? expansions.starfarersScenarioId : undefined
           }
           customMap={customMap ?? undefined}
           caption={previewCaption}

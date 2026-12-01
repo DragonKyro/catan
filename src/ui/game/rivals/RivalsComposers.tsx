@@ -1,21 +1,25 @@
 import { useState, type ReactNode } from 'react';
-import type { PlayerId, RivalsPlayCardAction, RivalsResource, RivalsThemeSet } from '@/game/types';
+import type { PlayerId, RivalsLocation, RivalsPlayCardAction, RivalsResource, RivalsThemeSet, RivalsUseCardAction } from '@/game/types';
 import { RIVALS_RESOURCES } from '@/game/types';
-import { RIVALS_CARDS, RIVALS_CENTER_COSTS } from '@/game/modules/rivals/catalogue';
+import { RIVALS_CARDS, RIVALS_CENTER_COSTS, placementOf } from '@/game/modules/rivals/catalogue';
 import {
   canAffordRivals,
   countPrincipalityCard,
   effectiveCardCost,
   hasPrincipalityCard,
   heroCount,
+  cardAtLocation,
+  discountSource,
+  isSiteLocation,
   largestRegionRoom,
-  legalSlotsForCard,
+  legalLocationsForCard,
   opponentOf,
   rivalsResourcesOf,
   skillPoints,
   type RivalsGame,
 } from '@/game/modules/rivals/state';
 import { calculateVictoryPoints } from '@/game/scoring/points';
+import { rivalsCardCost } from '@/game/modules/rivals';
 import { DialogShell } from '@/ui/shared/DialogShell';
 import { Button } from '@/ui/shared/Button';
 import { sendRivals, useBoardPick, useRivalsUi, type RivalsCompose } from './rivalsUi';
@@ -24,11 +28,15 @@ import {
   cardAt,
   cardNameAt,
   discountOptions,
+  locKey,
   nodeKey,
+  parseLocKey,
   parseRegionKey,
   parseSiteKey,
-  placedSites,
   playStatus,
+  relocatableSites,
+  removableSites,
+  roadKey,
   receivableFor,
   regionKey,
   regionLabel,
@@ -39,7 +47,10 @@ import {
   siteLabel,
   strengthUnits,
   tradeOffers,
+  usableCards,
+  openRoadSides,
 } from './rivalsRules';
+import { uiAbilityFields, uiComposerFields } from './sets';
 import { CostLine, RivalsCardFace, RivalsResourceChoice, RivalsResourcePicker, RvRes } from './RivalsCard';
 import { RV_REGION_NAME, RV_RESOURCE_NAME, costWords, listWords, stackLabel } from './rivalsLabels';
 
@@ -68,6 +79,8 @@ export function RivalsComposer({ game, pid, compose }: { game: RivalsGame; pid: 
       return <TradeComposer game={game} pid={pid} />;
     case 'remove':
       return <RemoveComposer game={game} pid={pid} />;
+    case 'use':
+      return <UseCardComposer key={locKey(compose.location)} game={game} pid={pid} location={compose.location} />;
   }
 }
 
@@ -111,9 +124,19 @@ function PlayCardComposer({
   const oppRes = rivalsResourcesOf(opp);
   const room = roomOf(me);
   const status = playStatus(game, pid, cardId, fromFaceUp);
-  const placeable = def.kind !== 'action' && def.kind !== 'regionExpansion';
-  const sites = placeable ? legalSlotsForCard(me, def) : [];
-  const disc = placeable ? discountOptions(me, def) : null;
+  // Where the card goes (its second tab): building sites, a region (region
+  // expansions), a road (road complements), a city (metropolises) — in the
+  // opponent's principality for a foreign card. Marker cards need no spot.
+  const placement = placementOf(def);
+  const locations = def.kind !== 'action' ? legalLocationsForCard(game, pid, def) : [];
+  const placeable = def.kind !== 'action' && (placement === 'settlementCity' || placement === 'city');
+  const sites = placeable ? locations.filter(isSiteLocation) : [];
+  const elsewhere = def.kind !== 'action' && !placeable && placement !== 'marker' ? locations : [];
+  const elsewhereKey = (l: RivalsLocation): string =>
+    isSiteLocation(l) ? siteKey(l) : l.at === 'region' ? regionKey(l.row, l.index) : l.at === 'road' ? roadKey(l.index) : l.at === 'metropolis' ? nodeKey(l.settlementIndex) : locKey(l);
+  const disc = def.kind !== 'action' ? discountOptions(me, def) : null;
+  const SetFields = uiComposerFields(cardId);
+  const [setPatch, setSetPatch] = useState<{ patch: Partial<RivalsPlayCardAction>; missing: string | null }>({ patch: {}, missing: null });
 
   const [site, setSite] = useState<string | null>(sites.length === 1 ? siteKey(sites[0]!) : null);
   const [discount, setDiscount] = useState<RivalsResource | null>(
@@ -127,7 +150,7 @@ function PlayCardComposer({
   const [target, setTarget] = useState<string | null>(null);
   const [reloc, setReloc] = useState<'regions' | 'cards'>('regions');
   const [relocPicks, setRelocPicks] = useState<string[]>([]);
-  const [region, setRegion] = useState<string | null>(null);
+  const [region, setRegion] = useState<string | null>(elsewhere.length === 1 ? elsewhereKey(elsewhere[0]!) : null);
   const [discardIndex, setDiscardIndex] = useState<number | null>(null);
   const bathCities = me.settlements
     .map((s, i) => ({ s, i }))
@@ -148,26 +171,23 @@ function PlayCardComposer({
   let pickSelected: string[] = [];
   let onPick: (k: string) => void = () => {};
   if (placeable) {
-    pickOwner = pid;
+    pickOwner = def.foreign ? oppId : pid;
     pickOptions = sites.map(siteKey);
     pickSelected = site ? [site] : [];
     onPick = setSite;
-  } else if (def.id === 'goldCache') {
-    pickOwner = pid;
-    pickOptions = [
-      ...me.topRegions.flatMap((r, i) => (r.goldCache === undefined ? [regionKey('top', i)] : [])),
-      ...me.bottomRegions.flatMap((r, i) => (r.goldCache === undefined ? [regionKey('bottom', i)] : [])),
-    ];
+  } else if (elsewhere.length > 0) {
+    pickOwner = def.foreign ? oppId : pid;
+    pickOptions = elsewhere.map(elsewhereKey);
     pickSelected = region ? [region] : [];
     onPick = setRegion;
   } else if (def.id === 'relocation') {
     pickOwner = pid;
-    pickOptions = reloc === 'regions' ? allRegionKeys : placedSites(me).map(siteKey);
+    pickOptions = reloc === 'regions' ? allRegionKeys : relocatableSites(me).map(locKey);
     pickSelected = relocPicks;
     onPick = (k) => setRelocPicks((cur) => toggleIn(cur, k, 2));
   } else if (def.id === 'arsonist') {
     pickOwner = oppId;
-    pickOptions = arsonistTargets(opp).map(siteKey);
+    pickOptions = arsonistTargets(game, pid).filter((t) => !t.in).map(locKey);
     pickSelected = target ? [target] : [];
     onPick = setTarget;
   } else if (def.id === 'doctor' && bathCities.length > 1) {
@@ -178,7 +198,9 @@ function PlayCardComposer({
   }
   useBoardPick(status.ok ? pickOwner : null, pickOptions, pickSelected, onPick);
 
-  const cost = placeable ? effectiveCardCost(me, def, discount ?? undefined) : def.cost;
+  // (With the sets' price changes: Michael the Master Builder, the Master of the Brotherhood.)
+  const cost = rivalsCardCost(game, pid, def, discount ?? undefined);
+  const host = def.foreign ? opp : me;
   const fields: ReactNode[] = [];
   const missingList: string[] = [];
   const base: RivalsPlayCardAction = {
@@ -206,8 +228,10 @@ function PlayCardComposer({
                   aria-pressed={site === k}
                   onClick={() => setSite(k)}
                 >
-                  {siteLabel(me, s)}
-                  {def.id === 'townHall' && <span className="rv-option-sub">on your Parish Hall</span>}
+                  {siteLabel(host, s)}
+                  {def.onCard && cardAtLocation(host, s) && (
+                    <span className="rv-option-sub">on your {RIVALS_CARDS[cardAtLocation(host, s)!.cardId]?.name}</span>
+                  )}
                 </button>
               </li>
             );
@@ -221,7 +245,7 @@ function PlayCardComposer({
       fields.push(
         <Section
           key="discount"
-          label={`${hasPrincipalityCard(me, 'drillGround') && def.kind === 'unitHero' ? 'Drill Ground' : 'Building Crane'}: the resource you save`}
+          label={`${discountSource(me, def)?.name ?? 'Discount'}: the resource you save`}
         >
           <RivalsResourceChoice
             value={discount}
@@ -234,6 +258,65 @@ function PlayCardComposer({
       if (discount) action = { ...action, giveResources: [discount] };
     }
     need(canAffordRivals(me, cost), `You can't pay ${costWords(cost)}`);
+  } else if (def.kind !== 'action') {
+    // Region expansions, road complements, metropolises, marker cards.
+    if (elsewhere.length > 0) {
+      fields.push(
+        <Section key="where" label={`Where (or click it on ${def.foreign ? `${oppName}'s` : 'your'} principality)`}>
+          <ul className="rv-option-list">
+            {elsewhere.map((l) => {
+              const k = elsewhereKey(l);
+              const label = !isSiteLocation(l) && l.at === 'region' ? regionLabel(host, l.row, l.index) : !isSiteLocation(l) && l.at === 'metropolis' ? settlementLabel(host, l.settlementIndex) : siteLabel(host, l);
+              return (
+                <li key={k}>
+                  <button type="button" className={`rv-option${region === k ? ' is-on' : ''}`} aria-pressed={region === k} onClick={() => setRegion(k)}>
+                    {label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>,
+      );
+      need(!!region, 'Choose where it goes');
+      const chosen = elsewhere.find((l) => elsewhereKey(l) === region);
+      if (chosen) {
+        action =
+          !isSiteLocation(chosen) && chosen.at === 'region'
+            ? { ...action, regionRow: chosen.row, regionIndex: chosen.index }
+            : { ...action, location: chosen };
+      }
+    }
+    if (disc) {
+      fields.push(
+        <Section key="discount" label={`${discountSource(me, def)?.name ?? 'Discount'}: the resource you save`}>
+          <RivalsResourceChoice
+            value={discount}
+            onChange={setDiscount}
+            options={disc}
+            disabledReason={(r) => (canAffordRivals(me, effectiveCardCost(me, def, r)) ? null : "You still couldn't pay the rest")}
+          />
+        </Section>,
+      );
+      if (discount) action = { ...action, giveResources: [discount] };
+    }
+    need(canAffordRivals(me, cost), `You can't pay ${costWords(cost)}`);
+  }
+
+  // The expansions' own fields for this card (the set's UI module).
+  if (SetFields) {
+    fields.push(
+      <SetFields
+        key="set-fields"
+        game={game}
+        pid={pid}
+        def={def}
+        fromFaceUp={fromFaceUp}
+        onChange={(patch, missing) => setSetPatch({ patch, missing })}
+      />,
+    );
+    action = { ...action, ...setPatch.patch };
+    if (setPatch.missing) missingList.push(setPatch.missing);
   }
 
   switch (def.id) {
@@ -330,7 +413,7 @@ function PlayCardComposer({
                 >
                   {reloc === 'regions'
                     ? regionLabel(me, parseRegionKey(k).row, parseRegionKey(k).index)
-                    : `${cardNameAt(me, parseSiteKey(k))} — ${siteLabel(me, parseSiteKey(k))}`}
+                    : `${cardNameAt(me, parseLocKey(k))} — ${siteLabel(me, parseLocKey(k))}`}
                 </button>
               </li>
             ))}
@@ -343,12 +426,16 @@ function PlayCardComposer({
           const [a, b] = relocPicks.map(parseRegionKey) as [ReturnType<typeof parseRegionKey>, ReturnType<typeof parseRegionKey>];
           action = { ...action, swapRegions: [a, b] };
         } else {
-          const [a, b] = relocPicks.map(parseSiteKey) as [ReturnType<typeof parseSiteKey>, ReturnType<typeof parseSiteKey>];
+          const [a, b] = relocPicks.map(parseLocKey) as [RivalsLocation, RivalsLocation];
           const badMove = [
             [a, b],
             [b, a],
-          ].some(([from, to]) => cardAt(me, from!)?.kind === 'cityBuilding' && !me.settlements[to!.settlementIndex]!.isCity);
+          ].some(([from, to]) => {
+            const d = cardAt(me, from!);
+            return !!d && placementOf(d) === 'city' && isSiteLocation(to!) && !me.settlements[to!.settlementIndex]!.isCity;
+          });
           need(!badMove, 'A city expansion must stay beside a city');
+          need(isSiteLocation(a) === isSiteLocation(b) && (isSiteLocation(a) || (!isSiteLocation(b) && a.at === b.at)), 'Swap 2 cards of the same kind');
           action = { ...action, targetSlot: a, secondSlot: b };
         }
       }
@@ -450,12 +537,13 @@ function PlayCardComposer({
       break;
     }
     case 'arsonist': {
-      const targets = arsonistTargets(opp);
+      const targets = arsonistTargets(game, pid);
       fields.push(
         <Section key="target" label={`Burn one of ${oppName}'s buildings (or click it on their principality)`}>
           <ul className="rv-option-list">
             {targets.map((t) => {
-              const k = siteKey(t);
+              const k = `${t.in ? 'own:' : ''}${locKey(t)}`;
+              const where = t.in ? me : opp;
               return (
                 <li key={k}>
                   <button
@@ -464,8 +552,8 @@ function PlayCardComposer({
                     aria-pressed={target === k}
                     onClick={() => setTarget(k)}
                   >
-                    <strong>{cardNameAt(opp, t)}</strong>
-                    <span className="rv-option-sub">{siteLabel(opp, t)}</span>
+                    <strong>{cardNameAt(where, t)}</strong>
+                    <span className="rv-option-sub">{t.in ? `their foreign card in your principality — ${siteLabel(me, t)}` : siteLabel(opp, t)}</span>
                   </button>
                 </li>
               );
@@ -474,7 +562,11 @@ function PlayCardComposer({
         </Section>,
       );
       need(!!target, 'Choose the building');
-      if (target) action = { ...action, targetSlot: parseSiteKey(target) };
+      if (target) {
+        const own = target.startsWith('own:');
+        const loc = parseLocKey(own ? target.slice(4) : target);
+        action = { ...action, targetSlot: own ? { ...loc, in: pid } : loc };
+      }
       break;
     }
     case 'doctor':
@@ -577,34 +669,6 @@ function PlayCardComposer({
       if (libLooking && stack && libIndex !== null) action = { ...action, libraryPick: { stackId: stack.id, index: libIndex } };
       break;
     }
-    case 'goldCache':
-      fields.push(
-        <Section key="region" label="Place it beside a region (or click one on your principality)">
-          <ul className="rv-option-list">
-            {pickOptions.map((k) => {
-              const { row, index } = parseRegionKey(k);
-              return (
-                <li key={k}>
-                  <button
-                    type="button"
-                    className={`rv-option${region === k ? ' is-on' : ''}`}
-                    aria-pressed={region === k}
-                    onClick={() => setRegion(k)}
-                  >
-                    {regionLabel(me, row, index)}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Section>,
-      );
-      need(!!region, 'Choose a region');
-      if (region) {
-        const { row, index } = parseRegionKey(region);
-        action = { ...action, regionRow: row, regionIndex: index };
-      }
-      break;
     default:
       break;
   }
@@ -644,7 +708,7 @@ function PlayCardComposer({
           <Button onClick={close}>Cancel</Button>
           <Button variant="primary" disabled={!ready} onClick={send}>
             {verb}
-            {placeable || def.kind === 'regionExpansion' ? ` (${costWords(cost)})` : ''}
+            {def.kind !== 'action' ? ` (${costWords(cost)})` : ''}
           </Button>
         </>
       }
@@ -669,7 +733,7 @@ function sideName(side: 'left' | 'right'): string {
 function RoadComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
   const close = useRivalsUi((s) => s.close);
   const me = game.rivals.principalities[pid]!;
-  const free = (['left', 'right'] as const).filter((s) => !(s === 'left' ? me.roadLeft : me.roadRight));
+  const free = openRoadSides(game, pid);
   const [side, setSide] = useState<'left' | 'right' | null>(free.length === 1 ? free[0]! : null);
   useBoardPick(pid, free.map(roadEndKey), side ? [roadEndKey(side)] : [], (k) => setSide(k.endsWith('left') ? 'left' : 'right'));
   const cost = RIVALS_CENTER_COSTS.road;
@@ -677,7 +741,9 @@ function RoadComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
     game.rivals.roadsLeft <= 0
       ? 'No road cards left'
       : free.length === 0
-        ? 'Both ends already have an open road'
+        ? me.roadLeft && me.roadRight
+          ? 'Both ends already have an open road'
+          : 'No end is open for another road'
         : !canAffordRivals(me, cost)
           ? `You can't pay ${costWords(cost)}`
           : !side
@@ -968,11 +1034,16 @@ function TradeComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
 function RemoveComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
   const close = useRivalsUi((s) => s.close);
   const me = game.rivals.principalities[pid]!;
-  const sites = placedSites(me);
+  const oppId = opponentOf(game, pid);
+  // Your cards (and your foreign cards in the opponent's principality, `in`).
+  const all = removableSites(game, pid);
+  const keyOf = (l: RivalsLocation) => `${l.in ? 'opp:' : ''}${locKey(l)}`;
+  const sites = all;
   const [chosen, setChosen] = useState<string | null>(null);
-  useBoardPick(pid, sites.map(siteKey), chosen ? [chosen] : [], setChosen);
-  const site = chosen ? parseSiteKey(chosen) : null;
-  const placed = site ? me.settlements[site.settlementIndex]?.slots[site.slot] : undefined;
+  useBoardPick(pid, all.filter((l) => !l.in).map(locKey), chosen && !chosen.startsWith('opp:') ? [chosen] : [], setChosen);
+  const site = chosen ? all.find((l) => keyOf(l) === chosen) ?? null : null;
+  const placedIn = site?.in ? game.rivals.principalities[oppId]! : me;
+  const placed = site ? cardAtLocation(placedIn, site) : undefined;
   return (
     <DialogShell
       title="Remove one of your cards"
@@ -985,11 +1056,15 @@ function RemoveComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
             disabled={!site}
             onClick={() =>
               site &&
-              sendRivals({ type: 'rivalsRemoveCard', playerId: pid, settlementIndex: site.settlementIndex, slot: site.slot }) &&
+              sendRivals(
+                isSiteLocation(site) && !site.in
+                  ? { type: 'rivalsRemoveCard', playerId: pid, settlementIndex: site.settlementIndex, slot: site.slot }
+                  : { type: 'rivalsRemoveCard', playerId: pid, location: site },
+              ) &&
               close()
             }
           >
-            {site ? `Remove ${cardNameAt(me, site)}` : 'Remove'}
+            {site ? `Remove ${cardNameAt(placedIn, site)}` : 'Remove'}
           </Button>
         </>
       }
@@ -1003,7 +1078,8 @@ function RemoveComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
       ) : (
         <ul className="rv-option-list">
           {sites.map((s) => {
-            const k = siteKey(s);
+            const k = keyOf(s);
+            const where = s.in ? game.rivals.principalities[oppId]! : me;
             return (
               <li key={k}>
                 <button
@@ -1012,8 +1088,8 @@ function RemoveComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
                   aria-pressed={chosen === k}
                   onClick={() => setChosen(k)}
                 >
-                  <strong>{cardNameAt(me, s)}</strong>
-                  <span className="rv-option-sub">{siteLabel(me, s)}</span>
+                  <strong>{cardNameAt(where, s)}</strong>
+                  <span className="rv-option-sub">{s.in ? `your foreign card — ${siteLabel(where, s)}` : siteLabel(me, s)}</span>
                 </button>
               </li>
             );
@@ -1023,6 +1099,45 @@ function RemoveComposer({ game, pid }: { game: RivalsGame; pid: PlayerId }) {
       {placed?.underneath && (
         <p className="rv-prompt-sub">The {RIVALS_CARDS[placed.underneath]?.name} underneath stays.</p>
       )}
+    </DialogShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Using a placed card's ability (`rivalsUseCard`)
+
+function UseCardComposer({ game, pid, location }: { game: RivalsGame; pid: PlayerId; location: RivalsLocation }) {
+  const close = useRivalsUi((s) => s.close);
+  const hostId = location.in ?? pid;
+  const placed = cardAtLocation(game.rivals.principalities[hostId]!, location);
+  const def = placed ? RIVALS_CARDS[placed.cardId] : undefined;
+  const Fields = def ? uiAbilityFields(def.id) : undefined;
+  const [patch, setPatch] = useState<{ patch: Partial<RivalsUseCardAction>; missing: string | null }>({ patch: {}, missing: null });
+  const status = usableCards(game, pid).find((u) => locKey(u.location) === locKey(location) && (u.location.in ?? pid) === hostId);
+  if (!def) return null;
+  const reason = status?.reason ?? (status ? null : 'This card has no ability to use');
+  const missing = reason ?? patch.missing;
+  const send = () => {
+    const action: RivalsUseCardAction = { type: 'rivalsUseCard', playerId: pid, location, ...patch.patch };
+    if (!missing && sendRivals(action)) close();
+  };
+  return (
+    <DialogShell
+      title={`Use ${def.name}`}
+      onClose={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" disabled={!!missing} onClick={send}>
+            Use
+          </Button>
+        </>
+      }
+    >
+      <RivalsCardFace cardId={def.id} set={placed?.set} compact />
+      <p className="rv-prompt-sub">{def.text}</p>
+      {Fields && <Fields game={game} pid={pid} def={def} location={location} onChange={(p, m) => setPatch({ patch: p, missing: m })} />}
+      <Missing text={missing} />
     </DialogShell>
   );
 }
